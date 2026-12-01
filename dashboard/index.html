@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Token Launch & Valuation Radar</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div class="app-container">
+    <header class="app-header">
+      <div class="header-title">
+        <h1>Token Launch Radar</h1>
+        <p class="subtitle" id="subtitle-info">Loading protocol intelligence...</p>
+      </div>
+      <div class="header-stats" id="header-stats">
+        <!-- Stats populated by JS -->
+      </div>
+    </header>
+
+    <main class="main-content">
+      <section class="controls-bar">
+        <div class="search-box">
+          <input type="text" id="search-input" placeholder="Search by name, slug or chain..." autocomplete="off">
+        </div>
+        <div class="filter-group">
+          <button class="filter-btn active" data-filter="all">All Protocols</button>
+          <button class="filter-btn" data-filter="pre-token">Pre-Token</button>
+          <button class="filter-btn" data-filter="live">Live Token</button>
+        </div>
+        <div class="category-select-wrapper">
+          <select id="category-filter">
+            <option value="">All Categories</option>
+          </select>
+        </div>
+      </section>
+
+      <section class="table-card">
+        <div class="table-responsive">
+          <table id="radar-table">
+            <thead>
+              <tr>
+                <th data-sort="rank" class="sortable">Rank ↕</th>
+                <th data-sort="name" class="sortable">Protocol ↕</th>
+                <th data-sort="category" class="sortable">Category ↕</th>
+                <th data-sort="tvl_usd" class="sortable num">TVL ↕</th>
+                <th data-sort="change_7d" class="sortable num">7D Change ↕</th>
+                <th data-sort="mcap_usd" class="sortable num">Mcap ↕</th>
+                <th data-sort="implied_value_usd" class="sortable num highlight">Implied Value ↕</th>
+                <th data-sort="token_status" class="sortable">Status ↕</th>
+              </tr>
+            </thead>
+            <tbody id="table-body">
+              <!-- Rows populated by JS -->
+            </tbody>
+          </table>
+        </div>
+        <div class="table-footer" id="table-footer">
+          Showing 0 protocols
+        </div>
+      </section>
+    </main>
+
+    <!-- Detail Modal / Drawer -->
+    <div id="detail-modal" class="modal-backdrop hidden">
+      <div class="modal-content">
+        <button class="modal-close" id="modal-close">&times;</button>
+        <div id="modal-body">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+    </div>
+
+    <footer class="app-footer">
+      <p id="footer-info">Token Launch Radar &bull; Deterministic Valuation &amp; Farm Playbooks</p>
+    </footer>
+  </div>
+
+  <script src="../data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
