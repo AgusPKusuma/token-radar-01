@@ -13,23 +13,33 @@
         <p class="subtitle" id="subtitle-info">Loading protocol intelligence...</p>
       </div>
       <div class="header-stats" id="header-stats">
-        <!-- Stats populated by JS -->
+        <!-- Populated by JS -->
       </div>
     </header>
+
+    <section class="method-banner" id="method-banner">
+      <div class="banner-title">Valuation Model Note</div>
+      <p id="method-note-text">Protocols are ranked by Implied Value derived deterministically from TVL, 7-day TVL growth momentum, and protocol maturity (years since listing), anchored by market cap for live tokens.</p>
+    </section>
 
     <main class="main-content">
       <section class="controls-bar">
         <div class="search-box">
-          <input type="text" id="search-input" placeholder="Search by name, slug or chain..." autocomplete="off">
+          <input type="text" id="search-input" placeholder="Search protocol, slug, or chain..." autocomplete="off">
         </div>
         <div class="filter-group">
           <button class="filter-btn active" data-filter="all">All Protocols</button>
           <button class="filter-btn" data-filter="pre-token">Pre-Token</button>
-          <button class="filter-btn" data-filter="live">Live Token</button>
+          <button class="filter-btn" data-filter="live">Live Tokens</button>
         </div>
-        <div class="category-select-wrapper">
+        <div class="select-wrapper">
           <select id="category-filter">
             <option value="">All Categories</option>
+          </select>
+        </div>
+        <div class="select-wrapper">
+          <select id="chain-filter">
+            <option value="">All Chains</option>
           </select>
         </div>
       </section>
@@ -44,6 +54,7 @@
                 <th data-sort="category" class="sortable">Category ↕</th>
                 <th data-sort="tvl_usd" class="sortable num">TVL ↕</th>
                 <th data-sort="change_7d" class="sortable num">7D Change ↕</th>
+                <th data-sort="years_listed" class="sortable num">Years Listed ↕</th>
                 <th data-sort="mcap_usd" class="sortable num">Mcap ↕</th>
                 <th data-sort="implied_value_usd" class="sortable num highlight">Implied Value ↕</th>
                 <th data-sort="token_status" class="sortable">Status ↕</th>
@@ -71,7 +82,7 @@
     </div>
 
     <footer class="app-footer">
-      <p id="footer-info">Token Launch Radar &bull; Deterministic Valuation &amp; Farm Playbooks</p>
+      <p id="footer-info">Token Launch Radar &bull; Deterministic Valuation &amp; Farm Playbooks &bull; Zero Network Dependencies</p>
     </footer>
   </div>
 

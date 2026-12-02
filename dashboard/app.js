@@ -5,11 +5,12 @@
     return;
   }
 
-  // DOM elements
   const subtitleInfo = document.getElementById('subtitle-info');
   const headerStats = document.getElementById('header-stats');
+  const methodNoteText = document.getElementById('method-note-text');
   const searchInput = document.getElementById('search-input');
   const categoryFilter = document.getElementById('category-filter');
+  const chainFilter = document.getElementById('chain-filter');
   const filterBtns = document.querySelectorAll('.filter-btn');
   const tableBody = document.getElementById('table-body');
   const tableFooter = document.getElementById('table-footer');
@@ -19,29 +20,35 @@
 
   subtitleInfo.textContent = `Source: ${radar.source} | As of: ${radar.as_of} | Model: ${radar.model_version}`;
 
+  if (radar.model) {
+    methodNoteText.innerHTML = 
+      `Formula: Implied Value = max(1, min(Market Cap, TVL &times; base_multiple &times; (1 + growth_pct &times; growth_weight) &times; maturity_multiplier))<br>` +
+      `Constants: base_multiple = ${radar.model.base_multiple}, growth_weight = ${radar.model.growth_weight}, growth_floor = ${radar.model.growth_floor}%, growth_cap = ${radar.model.growth_cap}%, maturity_floor = ${radar.model.maturity_floor}, maturity_range = ${radar.model.maturity_range}, maturity_days = ${radar.model.maturity_days}d, unknown_age_days = ${radar.model.unknown_age_days}d`;
+  }
+
   const preTokenCount = radar.rows.filter(r => r.token_status === 'pre-token').length;
   const liveCount = radar.rows.filter(r => r.token_status === 'live').length;
+  const watchlistCovered = Math.min(radar.watchlist_size, radar.rows.length);
 
   headerStats.innerHTML = `
     <div class="stat-pill">
-      <span>Watchlist Size</span>
-      <strong>${radar.watchlist_size}</strong>
+      <span>Rows</span>
+      <strong>${radar.board_size}</strong>
     </div>
     <div class="stat-pill">
-      <span>Total Scored</span>
-      <strong>${radar.board_size}</strong>
+      <span>Watchlist</span>
+      <strong>${watchlistCovered}/40</strong>
     </div>
     <div class="stat-pill">
       <span>Pre-Token</span>
       <strong>${preTokenCount}</strong>
     </div>
     <div class="stat-pill">
-      <span>Live Tokens</span>
+      <span>Live</span>
       <strong>${liveCount}</strong>
     </div>
   `;
 
-  // Populate categories
   const categories = [...new Set(radar.rows.map(r => r.category).filter(Boolean))].sort();
   categories.forEach(cat => {
     const opt = document.createElement('option');
@@ -50,8 +57,23 @@
     categoryFilter.appendChild(opt);
   });
 
+  const chainsSet = new Set();
+  radar.rows.forEach(r => {
+    if (Array.isArray(r.chains)) {
+      r.chains.forEach(c => chainsSet.add(c));
+    }
+  });
+  const chains = [...chainsSet].sort();
+  chains.forEach(chain => {
+    const opt = document.createElement('option');
+    opt.value = chain;
+    opt.textContent = chain;
+    chainFilter.appendChild(opt);
+  });
+
   let currentStatusFilter = 'all';
   let currentCategory = '';
+  let currentChain = '';
   let searchQuery = '';
   let sortColumn = 'rank';
   let sortAsc = true;
@@ -74,16 +96,55 @@
     return `<span class="${n >= 0 ? 'positive' : 'negative'}">${sign}${n.toFixed(1)}%</span>`;
   }
 
+  function formatYears(y) {
+    if (y === null || y === undefined) return 'Unknown';
+    return y.toFixed(2) + ' yrs';
+  }
+
+  function computeFarmTotals(stepsDetail) {
+    let totalCapital = 0;
+    let totalGas = 0;
+    let totalMins = 0;
+    let totalDays = 0;
+
+    stepsDetail.forEach(step => {
+      totalCapital += step.capital_usd || 0;
+      totalGas += (step.gas_usd || 0) * (step.times_per_month || 1);
+      totalMins += (step.minutes || 0) * (step.times_per_month || 1);
+      totalDays += step.days || 0;
+    });
+
+    const hours = Math.floor(totalMins / 60);
+    const mins = totalMins % 60;
+
+    const timeParts = [];
+    if (totalDays > 0) timeParts.push(`${totalDays}d`);
+    if (hours > 0) timeParts.push(`${hours}h`);
+    if (mins > 0 || timeParts.length === 0) timeParts.push(`${mins}m`);
+    const timeStr = timeParts.join(' ');
+
+    const costSummary = `Cap: $${totalCapital} | Gas: $${totalGas} (1st mo)`;
+
+    return {
+      capital: totalCapital > 0 ? `$${totalCapital}` : '$0',
+      gas: `$${totalGas} (1st mo)`,
+      costSummary,
+      time: timeStr
+    };
+  }
+
   function renderTable() {
     let filtered = radar.rows.filter(r => {
       if (currentStatusFilter !== 'all' && r.token_status !== currentStatusFilter) return false;
       if (currentCategory && r.category !== currentCategory) return false;
+      if (currentChain && (!Array.isArray(r.chains) || !r.chains.includes(currentChain))) return false;
       if (searchQuery) {
         const q = searchQuery.toLowerCase();
         const matchName = r.name.toLowerCase().includes(q);
         const matchSlug = r.slug.toLowerCase().includes(q);
         const matchChain = r.chains.some(c => c.toLowerCase().includes(q));
-        if (!matchName && !matchSlug && !matchChain) return false;
+        const matchCat = (r.category || '').toLowerCase().includes(q);
+        if (!matchName && !matchSlug && !matchChain && !matchCat) return false;
       }
       return true;
     });
@@ -101,30 +162,35 @@
     });
 
     if (filtered.length === 0) {
-      tableBody.innerHTML = `<tr><td colspan="8" style="text-align: center; color: var(--text-muted); padding: 2rem;">No protocols match the filter criteria.</td></tr>`;
+      tableBody.innerHTML = `<tr><td colspan="9" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">No protocols match the filter criteria.</td></tr>`;
       tableFooter.textContent = `Showing 0 of ${radar.rows.length} protocols`;
       return;
     }
 
-    tableBody.innerHTML = filtered.map(r => `
-      <tr data-slug="${r.slug}">
+    tableBody.innerHTML = filtered.map(r => {
+      const chainsArr = Array.isArray(r.chains) ? r.chains : [];
+      const chainDisplay = chainsArr.slice(0, 3).join(', ') + (chainsArr.length > 3 ? ` (+${chainsArr.length - 3} more)` : '');
+      const fullChainTitle = chainsArr.join(', ') || 'No chain';
+      return `
+      <tr data-slug="${r.slug}" title="Chains: ${fullChainTitle}">
         <td style="font-family: var(--font-mono); font-weight: 600;">#${r.rank}</td>
         <td>
           <strong>${r.name}</strong>
-          <div style="font-size: 0.75rem; color: var(--text-muted); font-family: var(--font-mono);">${r.slug} &bull; ${r.chains.join(', ') || 'No chain'}</div>
+          <div style="font-size: 0.72rem; color: var(--text-muted); font-family: var(--font-mono);">${r.slug} &bull; ${chainDisplay}</div>
         </td>
         <td>${r.category || 'Unassigned'}</td>
         <td class="num">${formatUsd(r.tvl_usd)}</td>
         <td class="num">${formatPct(r.change_7d)}</td>
+        <td class="num" style="font-family: var(--font-mono);">${formatYears(r.years_listed)}</td>
         <td class="num">${formatUsd(r.mcap_usd)}</td>
         <td class="num highlight" style="font-weight: 600; color: var(--accent-cyan);">${formatUsd(r.implied_value_usd)}</td>
         <td><span class="badge ${r.token_status}">${r.token_status}</span></td>
       </tr>
-    `).join('');
+    `;
+    }).join('');
 
     tableFooter.textContent = `Showing ${filtered.length} of ${radar.rows.length} protocols`;
 
-    // Attach click listeners to rows
     tableBody.querySelectorAll('tr[data-slug]').forEach(tr => {
       tr.addEventListener('click', () => {
         const slug = tr.getAttribute('data-slug');
@@ -135,59 +201,113 @@
   }
 
   function openModal(r) {
+    const stepsDetail = r.farm_steps_detail || [];
+    const chainsArr = Array.isArray(r.chains) ? r.chains : [];
+    const displayChains = chainsArr.slice(0, 5).join(', ') + (chainsArr.length > 5 ? ` (+${chainsArr.length - 5} more)` : '');
+    const fullChains = chainsArr.join(', ') || 'No chain';
+    const farmTotals = computeFarmTotals(stepsDetail);
+    const growthCap = radar.model ? radar.model.growth_cap : 120;
+    const growthFloor = radar.model ? radar.model.growth_floor : -60;
+    const isCapped = r.change_7d !== null && (r.change_7d >= growthCap || r.change_7d <= growthFloor);
+
     modalBody.innerHTML = `
-      <div class="modal-header">
-        <h2>${r.name}</h2>
-        <div style="font-size: 0.8125rem; color: var(--text-muted); font-family: var(--font-mono);">
-          Slug: ${r.slug} &bull; Chain(s): ${r.chains.join(', ') || 'N/A'} &bull; Status: <span class="badge ${r.token_status}">${r.token_status}</span>
+      <div class="modal-header-compact">
+        <h2>${r.name} <span class="badge ${r.token_status}" style="margin-left: 0.5rem; vertical-align: middle;">${r.token_status}</span></h2>
+        <div class="modal-subhead" style="font-size: 0.775rem; color: var(--text-muted); font-family: var(--font-mono); margin-top: 0.15rem;">
+          <span>Slug: ${r.slug}</span> &bull; 
+          <span>Chains: ${displayChains}</span>
+          ${chainsArr.length > 5 ? `<details style="display:inline-block; margin-left: 0.4rem;"><summary style="cursor:pointer; color:var(--accent-cyan);">All chains (${chainsArr.length})</summary><div style="font-size:0.75rem; margin-top:0.2rem;">${fullChains}</div></details>` : ''}
         </div>
       </div>
 
-      <div class="modal-meta-grid">
-        <div class="meta-box">
-          <span>Rank</span>
-          <strong>#${r.rank}</strong>
-        </div>
-        <div class="meta-box">
-          <span>TVL (USD)</span>
-          <strong>${formatUsd(r.tvl_usd)}</strong>
-        </div>
-        <div class="meta-box">
-          <span>Market Cap</span>
-          <strong>${formatUsd(r.mcap_usd)}</strong>
-        </div>
-        <div class="meta-box">
-          <span>Implied Value</span>
-          <strong style="color: var(--accent-cyan);">${formatUsd(r.implied_value_usd)}</strong>
-        </div>
-        <div class="meta-box">
-          <span>7D Change</span>
-          <strong>${r.change_7d !== null ? r.change_7d.toFixed(1) + '%' : 'N/A'}</strong>
-        </div>
-        <div class="meta-box">
-          <span>Protocol Age</span>
-          <strong>${r.age_days !== null ? r.age_days + ' days' : 'Unknown'}</strong>
-        </div>
+      <div class="modal-stats-row">
+        <div class="stat-card"><span>Rank</span><strong>#${r.rank}</strong></div>
+        <div class="stat-card"><span>TVL</span><strong>${formatUsd(r.tvl_usd)}</strong></div>
+        <div class="stat-card"><span>Market Cap</span><strong>${formatUsd(r.mcap_usd)}</strong></div>
+        <div class="stat-card"><span>Implied Value</span><strong style="color: var(--accent-cyan);">${formatUsd(r.implied_value_usd)}</strong></div>
+        <div class="stat-card"><span>7D Change</span><strong>${r.change_7d !== null ? (r.change_7d > 0 ? '+' : '') + r.change_7d.toFixed(1) + '%' : 'N/A'}</strong></div>
+        <div class="stat-card"><span>Protocol Age</span><strong>${r.age_days !== null ? r.age_days + 'd (' + formatYears(r.years_listed) + ')' : 'Unknown'}</strong></div>
       </div>
 
-      <div class="basis-box">
-        <h4>Valuation Basis</h4>
-        <p>${r.valuation_basis}</p>
+      <div class="modal-grid-2col">
+        <div class="modal-col">
+          <h3>How this value is computed</h3>
+          <div class="table-responsive">
+            <table class="model-breakdown-table">
+              <thead>
+                <tr>
+                  <th>Term / Input</th>
+                  <th>Model Parameter</th>
+                  <th class="num">Result</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>TVL</td>
+                  <td>Raw Input TVL</td>
+                  <td class="num">${formatUsd(r.tvl_usd)}</td>
+                </tr>
+                <tr>
+                  <td>Base Multiple</td>
+                  <td>base_multiple</td>
+                  <td class="num">${r.base_multiple}</td>
+                </tr>
+                <tr>
+                  <td>7D Growth Momentum</td>
+                  <td>Change: ${r.change_7d !== null ? (r.change_7d > 0 ? '+' : '') + r.change_7d.toFixed(1) + '%' : '0%'}${isCapped ? ' (Capped)' : ''}</td>
+                  <td class="num">${r.growth_multiplier.toFixed(4)}x</td>
+                </tr>
+                <tr>
+                  <td>Protocol Maturity</td>
+                  <td>Age: ${r.age_days !== null ? r.age_days + 'd' : '365d'}</td>
+                  <td class="num">${r.maturity_multiplier.toFixed(4)}x</td>
+                </tr>
+                <tr>
+                  <td>Anchor / Cap</td>
+                  <td>${r.token_status === 'live' ? 'Market Cap Anchor' : 'Pre-Token Uncapped'}</td>
+                  <td style="font-family: var(--font-mono); font-size: 0.72rem;">${r.cap_or_anchor_applied}</td>
+                </tr>
+                <tr style="background: rgba(56, 189, 248, 0.1); font-weight: 600;">
+                  <td colspan="2" style="color: var(--accent-cyan);">Implied Value</td>
+                  <td class="num" style="color: var(--accent-cyan);">${formatUsd(r.implied_value_usd)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="basis-note" style="margin-top: 0.35rem; font-size: 0.72rem; color: var(--text-muted);">
+            <p>${r.valuation_basis}</p>
+          </div>
+        </div>
+
+        <div class="modal-col">
+          <h3>Farm plan</h3>
+          <div class="table-responsive">
+            <table class="farm-steps-table">
+              <thead>
+                <tr>
+                  <th>Step</th>
+                  <th>Cost</th>
+                  <th>Time</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${stepsDetail.map((step, idx) => `
+                  <tr>
+                    <td style="font-family: var(--font-mono); font-size: 0.72rem;">#${idx + 1}: ${step.text.slice(0, 38)}...</td>
+                    <td style="font-family: var(--font-mono); font-size: 0.72rem; color: var(--accent-amber);">${step.cost}</td>
+                    <td style="font-family: var(--font-mono); font-size: 0.72rem; color: var(--accent-cyan);">${step.time}</td>
+                  </tr>
+                `).join('')}
+                <tr style="background: rgba(251, 191, 36, 0.08); font-weight: 600;">
+                  <td style="font-size: 0.75rem;">Total (1mo)</td>
+                  <td style="font-size: 0.72rem; color: var(--accent-amber);">${farmTotals.costSummary}</td>
+                  <td style="font-size: 0.72rem; color: var(--accent-cyan);">${farmTotals.time}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>
-
-      <h3 style="font-size: 1.125rem; margin-bottom: 0.5rem; color: var(--text-main);">Farm Playbook &amp; Action Steps</h3>
-      <p style="font-size: 0.8125rem; color: var(--text-muted); margin-bottom: 1rem;">Concrete guidance for positioning and qualifying for potential protocol distributions.</p>
-
-      <ul class="steps-list">
-        ${r.farm_steps.map((step, idx) => `
-          <li class="step-item">
-            <div class="step-header">
-              <span>Step ${idx + 1} of ${r.farm_steps.length}</span>
-            </div>
-            <div class="step-text">${step}</div>
-          </li>
-        `).join('')}
-      </ul>
     `;
     detailModal.classList.remove('hidden');
   }
@@ -202,7 +322,6 @@
     }
   });
 
-  // Event listeners for controls
   searchInput.addEventListener('input', (e) => {
     searchQuery = e.target.value.trim();
     renderTable();
@@ -210,6 +329,11 @@
 
   categoryFilter.addEventListener('change', (e) => {
     currentCategory = e.target.value;
+    renderTable();
+  });
+
+  chainFilter.addEventListener('change', (e) => {
+    currentChain = e.target.value;
     renderTable();
   });
 
@@ -235,6 +359,5 @@
     });
   });
 
-  // Initial render
   renderTable();
 })();

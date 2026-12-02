@@ -49,6 +49,11 @@ export interface FarmStep {
   text: string;
   cost: string;
   time: string;
+  capital_usd: number;
+  gas_usd: number;
+  times_per_month: number;
+  minutes: number;
+  days: number;
 }
 
 export interface BoardRow {
@@ -65,14 +70,23 @@ export interface BoardRow {
   symbol: string | null;
   token_status: 'live' | 'pre-token';
   age_days: number | null;
+  years_listed: number | null;
   implied_value_usd: number;
   valuation_basis: string;
+  base_multiple: number;
+  growth_pct: number;
+  growth_multiplier: number;
+  maturity_multiplier: number;
+  cap_or_anchor_applied: string;
+  farm_steps_detail: FarmStep[];
   model: {
     base_multiple: number;
     growth_pct: number;
     growth_multiplier: number;
     maturity_multiplier: number;
     age_days: number | null;
+    years_listed: number | null;
+    cap_or_anchor_applied: string;
   };
   farm_steps: string[];
 }
@@ -88,11 +102,26 @@ export interface RadarRow {
   mcap_usd: number | null;
   listed_at: string | null;
   age_days: number | null;
+  years_listed: number | null;
   implied_value_usd: number;
   token_status: 'live' | 'pre-token';
   valuation_basis: string;
+  base_multiple: number;
+  growth_pct: number;
   growth_multiplier: number;
   maturity_multiplier: number;
+  cap_or_anchor_applied: string;
+  farm_steps_detail: FarmStep[];
+  model: {
+    base_multiple: number;
+    growth_pct: number;
+    growth_multiplier: number;
+    maturity_multiplier: number;
+    age_days: number | null;
+    years_listed: number | null;
+    cap_or_anchor_applied: string;
+    growth_capped: boolean;
+  };
   farm_steps: string[];
 }
 
@@ -145,9 +174,11 @@ export function ageDays(asOf: string, listedAt: string | null): number | null {
   return Math.max(0, Math.floor((a - b) / DAY_MS));
 }
 
-export function impliedValue(protocol: SnapshotProtocol, asOf: string, model: ModelConstants): { implied: number; growthPct: number; growthMult: number; maturityMult: number; age: number | null; basis: string } {
+export function impliedValue(protocol: SnapshotProtocol, asOf: string, model: ModelConstants): { implied: number; growthPct: number; growthMult: number; maturityMult: number; age: number | null; yearsListed: number | null; basis: string; capApplied: string; growthCapped: boolean } {
   const age = ageDays(asOf, protocol.listed_at);
+  const yearsListed = age !== null ? Number((age / 365.25).toFixed(2)) : null;
   const rawGrowth = finite(protocol.change_7d, 0);
+  const growthCapped = rawGrowth > model.growth_cap || rawGrowth < model.growth_floor;
   const growthPct = Math.min(model.growth_cap, Math.max(model.growth_floor, rawGrowth));
   const growthMult = 1 + (growthPct / 100) * model.growth_weight;
   const ageForModel = age ?? model.unknown_age_days;
@@ -160,10 +191,12 @@ export function impliedValue(protocol: SnapshotProtocol, asOf: string, model: Mo
     const mcap = protocol.mcap_usd!;
     const implied = Math.max(1, Math.min(mcap, rawModelVal));
     const basis = `Computed from TVL ($${fmtNum(protocol.tvl_usd)}), 7d change (${growthPct}%), and maturity (${age ?? model.unknown_age_days}d), capped by market cap ($${fmtNum(mcap)}).`;
-    return { implied, growthPct, growthMult, maturityMult, age, basis };
+    const capApplied = rawModelVal > mcap ? `Capped by live Market Cap ($${fmtNum(mcap)}), raw model was $${fmtNum(rawModelVal)}` : `Anchored by live Market Cap ($${fmtNum(mcap)}), model value $${fmtNum(rawModelVal)} used`;
+    return { implied, growthPct, growthMult, maturityMult, age, yearsListed, basis, capApplied, growthCapped };
   } else {
     const basis = `Computed from TVL ($${fmtNum(protocol.tvl_usd)}), 7d change (${growthPct}%), and maturity (${age ?? model.unknown_age_days}d) using base multiple ${model.base_multiple}.`;
-    return { implied: rawModelVal, growthPct, growthMult, maturityMult, age, basis };
+    const capApplied = 'None (pre-token model valuation without market cap anchor)';
+    return { implied: rawModelVal, growthPct, growthMult, maturityMult, age, yearsListed, basis, capApplied, growthCapped };
   }
 }
 
@@ -196,9 +229,10 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
   }
 
   const scored = [...chosen.values()].map((p) => {
-    const { implied, growthPct, growthMult, maturityMult, age, basis } = impliedValue(p, asOf, model);
+    const { implied, growthPct, growthMult, maturityMult, age, yearsListed, basis, capApplied, growthCapped } = impliedValue(p, asOf, model);
     const tokenStatus: 'live' | 'pre-token' = p.mcap_usd !== null && p.mcap_usd > 0 ? 'live' : 'pre-token';
-    return { p, implied, growthPct, growthMult, maturityMult, age, basis, tokenStatus };
+    const steps = farmSteps(p, age);
+    return { p, implied, growthPct, growthMult, maturityMult, age, yearsListed, basis, capApplied, growthCapped, tokenStatus, steps };
   });
 
   scored.sort((a, b) => b.implied - a.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
@@ -217,16 +251,26 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     symbol: s.p.symbol,
     token_status: s.tokenStatus,
     age_days: s.age,
+    years_listed: s.yearsListed,
     implied_value_usd: s.implied,
     valuation_basis: s.basis,
+    base_multiple: model.base_multiple,
+    growth_pct: s.growthPct,
+    growth_multiplier: round4(s.growthMult),
+    maturity_multiplier: round4(s.maturityMult),
+    cap_or_anchor_applied: s.capApplied,
+    farm_steps_detail: s.steps,
     model: {
       base_multiple: model.base_multiple,
       growth_pct: s.growthPct,
       growth_multiplier: round4(s.growthMult),
       maturity_multiplier: round4(s.maturityMult),
       age_days: s.age,
+      years_listed: s.yearsListed,
+      cap_or_anchor_applied: s.capApplied,
+      growth_capped: s.growthCapped,
     },
-    farm_steps: farmSteps(s.p, s.age).map(stepText),
+    farm_steps: s.steps.map(stepText),
   }));
 }
 
@@ -283,26 +327,51 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
       text: `Use a fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.`,
       cost: 'under $3 of gas for the first transaction',
       time: '5 minutes',
+      capital_usd: 0,
+      gas_usd: 3,
+      times_per_month: 1,
+      minutes: 5,
+      days: 0,
     },
     {
       text: action,
       cost: `$${capital} of capital and about $${capital >= 150 ? 8 : 4} of gas`,
       time: '15 minutes to set up',
+      capital_usd: capital,
+      gas_usd: capital >= 150 ? 8 : 4,
+      times_per_month: 1,
+      minutes: 15,
+      days: 0,
     },
     {
       text: `Make one qualifying action each week, such as a deposit, a borrow, a swap or a vote.`,
       cost: 'about $2 of gas a week',
       time: '10 minutes a week',
+      capital_usd: 0,
+      gas_usd: 2,
+      times_per_month: 4,
+      minutes: 10,
+      days: 0,
     },
     {
       text: `Hold the position for at least ${hold} days so the activity is counted in more than one snapshot.`,
       cost: `the $${capital} stays in the position`,
       time: `${hold} days`,
+      capital_usd: 0,
+      gas_usd: 0,
+      times_per_month: 1,
+      minutes: 0,
+      days: hold,
     },
     {
       text: `Before you withdraw, open the protocol's own points or rewards page and claim only from the link it publishes.`,
       cost: 'no fee to check, and never pay to claim',
       time: '10 minutes',
+      capital_usd: 0,
+      gas_usd: 0,
+      times_per_month: 1,
+      minutes: 10,
+      days: 0,
     },
   ];
 }
@@ -319,11 +388,17 @@ export function radarRow(row: BoardRow): RadarRow {
     mcap_usd: row.mcap_usd,
     listed_at: row.listed_at,
     age_days: row.age_days,
+    years_listed: row.years_listed,
     implied_value_usd: row.implied_value_usd,
     token_status: row.token_status,
     valuation_basis: row.valuation_basis,
-    growth_multiplier: row.model.growth_multiplier,
-    maturity_multiplier: row.model.maturity_multiplier,
+    base_multiple: row.base_multiple,
+    growth_pct: row.growth_pct,
+    growth_multiplier: row.growth_multiplier,
+    maturity_multiplier: row.maturity_multiplier,
+    cap_or_anchor_applied: row.cap_or_anchor_applied,
+    farm_steps_detail: row.farm_steps_detail,
+    model: row.model,
     farm_steps: row.farm_steps,
   };
 }
