@@ -1,112 +1,47 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <title>Token Launch & Valuation Radar</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Token Radar</title>
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
-  <div class="app-container">
-    <header class="app-header">
-      <div class="header-title">
-        <h1>Token Launch Radar</h1>
-        <p class="subtitle" id="subtitle-info">Loading protocol intelligence...</p>
-      </div>
-      <div class="header-stats" id="header-stats">
-        <!-- Populated by JS -->
-      </div>
+  <div class="shell">
+    <header class="topbar">
+      <div><p class="kicker">Independent protocol research</p><h1>Token Radar</h1><p class="subline" id="subtitle-info">Reading the sealed snapshot...</p></div>
+      <div class="stats" id="header-stats"></div>
     </header>
-
-    <section class="method-banner" id="method-banner">
-      <div class="banner-title">How this radar works</div>
-      <p id="method-note-text">Implied values are this entry's own estimates, fitted from snapshot TVL, seven-day change and years since listed_at.</p>
+    <section class="method" aria-labelledby="method-heading">
+      <h2 id="method-heading">How this radar works</h2>
+      <p id="method-note-text">Values are this entry's own estimates, not make.fun's. "Records no token" means DefiLlama links no token to the protocol. This radar does not predict whether or when a token is issued. The shown range is the mean LOO error band, not a confidence interval.</p>
+      <p class="formula" id="formula"></p>
     </section>
-
-    <main class="main-content">
-      <section class="controls-bar">
-        <div class="search-box">
-          <input type="text" id="search-input" placeholder="Search protocol, slug, or chain..." autocomplete="off">
-        </div>
-        <div class="filter-group">
-          <button class="filter-btn active" data-filter="all">Pre-Token Launch Candidates</button>
-        </div>
-        <div class="select-wrapper">
-          <select id="category-filter">
-            <option value="">All Categories</option>
-          </select>
-        </div>
-        <div class="select-wrapper">
-          <select id="status-filter" aria-label="Filter by recorded token status">
-            <option value="">All statuses</option>
-            <option value="FARM">FARM verdict</option>
-            <option value="SKIP">SKIP verdict</option>
-          </select>
-        </div>
-        <div class="select-wrapper">
-          <select id="chain-filter">
-            <option value="">All Chains</option>
-          </select>
-        </div>
-      </section>
-
-      <section class="table-card">
-        <div class="table-responsive">
-          <table id="radar-table">
-            <thead>
-              <tr>
-                <th data-sort="rank" class="sortable">Rank ↕</th>
-                <th data-sort="name" class="sortable">Protocol ↕</th>
-                <th data-sort="category" class="sortable">Category ↕</th>
-                <th data-sort="tvl_usd" class="sortable num">TVL ↕</th>
-                <th data-sort="change_7d" class="sortable num">7D Change ↕</th>
-                <th data-sort="years_listed" class="sortable num">Years Listed ↕</th>
-                <th data-sort="mcap_usd" class="sortable num">Mcap ↕</th>
-                <th data-sort="implied_value_usd" class="sortable num highlight">Implied Value ↕</th>
-                <th data-sort="token_status" class="sortable">Status ↕</th>
-              </tr>
-            </thead>
-            <tbody id="table-body">
-              <!-- Rows populated by JS -->
-            </tbody>
-          </table>
-        </div>
-        <div class="table-footer" id="table-footer">
-          Showing 0 protocols
-        </div>
-      </section>
-
-      <section class="table-card live-card">
-        <div class="coverage-heading"><h2>Already live</h2><p id="live-summary"></p></div>
-        <div class="table-responsive live-scroll">
-          <table><thead><tr><th>Protocol</th><th>Category</th><th>TVL</th><th>Market cap</th><th>Recorded token evidence</th></tr></thead><tbody id="live-body"></tbody></table>
-        </div>
-        <div class="table-footer" id="live-footer"></div>
-      </section>
-
-      <section class="table-card coverage-card">
-        <div class="coverage-heading"><h2>Universe audit</h2><p id="coverage-summary"></p></div>
-        <div class="table-responsive coverage-scroll">
-          <table><thead><tr><th>Protocol</th><th>Status</th><th>Reason</th></tr></thead><tbody id="coverage-body"></tbody></table>
-        </div>
-        <div class="table-footer" id="coverage-footer"></div>
-      </section>
-    </main>
-
-    <!-- Detail Modal / Drawer -->
-    <div id="detail-modal" class="modal-backdrop hidden">
-      <div class="modal-content">
-        <button class="modal-close" id="modal-close">&times;</button>
-        <div id="modal-body">
-          <!-- Populated by JS -->
-        </div>
-      </div>
-    </div>
-
-    <footer class="app-footer">
-      <p id="footer-info">Token Launch Radar &bull; Deterministic Valuation &amp; Farm Playbooks &bull; Zero Network Dependencies</p>
-    </footer>
+    <section class="controls" aria-label="Board filters">
+      <input id="search-input" type="search" placeholder="Search protocol, slug, or chain" autocomplete="off">
+      <select id="category-filter" aria-label="Filter by category"><option value="">All categories</option></select>
+      <select id="status-filter" aria-label="Filter by verdict"><option value="">All verdicts</option><option value="FARM">FARM</option><option value="SKIP">SKIP</option></select>
+      <select id="chain-filter" aria-label="Filter by chain"><option value="">All chains</option></select>
+    </section>
+    <section class="panel">
+      <div class="table-wrap"><table id="radar-table"><thead><tr>
+        <th data-sort="rank">Rank</th><th data-sort="name">Protocol</th><th data-sort="category">Category</th>
+        <th data-sort="tvl_usd">TVL</th><th data-sort="change_7d">7d change</th><th data-sort="years_listed">Years listed</th>
+        <th data-sort="implied_value_usd">Implied value</th><th data-sort="farm_verdict">Verdict</th>
+      </tr></thead><tbody id="table-body"></tbody></table></div>
+      <p class="table-footer" id="table-footer"></p>
+    </section>
+    <section class="panel live-panel">
+      <div class="section-head"><h2>Token recorded</h2><p id="live-summary"></p></div>
+      <div class="table-wrap"><table><thead><tr><th>Protocol</th><th>Category</th><th>TVL</th><th>Market cap</th><th>Recorded token data</th></tr></thead><tbody id="live-body"></tbody></table></div>
+    </section>
+    <section class="panel audit-panel">
+      <div class="section-head"><h2>Snapshot coverage</h2><p id="coverage-summary"></p></div>
+      <div class="table-wrap"><table><thead><tr><th>Protocol</th><th>Status</th><th>Reason</th></tr></thead><tbody id="coverage-body"></tbody></table></div>
+    </section>
+    <div id="detail-modal" class="overlay hidden"><article class="detail" role="dialog" aria-modal="true" aria-labelledby="detail-title"><button class="close" id="modal-close" aria-label="Close">Close</button><div id="modal-body"></div></article></div>
+    <footer>Deterministic snapshot estimates | Farming costs are estimates, not quotes.</footer>
   </div>
-
   <script src="../data.js"></script>
   <script src="app.js"></script>
 </body>
