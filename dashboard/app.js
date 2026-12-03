@@ -17,6 +17,9 @@
   const coverageSummary = document.getElementById('coverage-summary');
   const coverageBody = document.getElementById('coverage-body');
   const coverageFooter = document.getElementById('coverage-footer');
+  const liveSummary = document.getElementById('live-summary');
+  const liveBody = document.getElementById('live-body');
+  const liveFooter = document.getElementById('live-footer');
   const detailModal = document.getElementById('detail-modal');
   const modalClose = document.getElementById('modal-close');
   const modalBody = document.getElementById('modal-body');
@@ -24,12 +27,12 @@
   subtitleInfo.textContent = `Source: ${radar.source} | As of: ${radar.as_of} | Model: ${radar.model_version}`;
 
   if (radar.model) {
-    const errors = radar.calibration.candidates.map(x => `${x.name}: ${x.loo_error}`).join(' · ');
-    methodNoteText.innerHTML = `Implied value uses TVL, 7-day change and maturity; recorded token market caps cap the estimate. Base multiple: ${radar.model.base_multiple} from the best fitted model (${radar.calibration.chosen}).<br>Leave-one-out mean absolute log error: ${errors} · fixed 0.25 baseline: ${radar.calibration.baseline_error}. ${radar.calibration.beats_baseline ? 'The best fitted model beats baseline.' : 'No fitted model beats baseline; the best fitted model is still used.'} Sample: ${radar.calibration.sample_size} tokened protocols.`;
+    const errors = radar.calibration.candidates.map(x => `${x.name}: log ${x.loo_log_error}, multiplicative ${x.loo_multiplicative_error}×`).join(' · ');
+    methodNoteText.innerHTML = `Only protocols with no recorded symbol, Gecko ID, or positive market cap are ranked as launch candidates. Implied value uses TVL, 7-day change, and maturity; a positive market cap caps the estimate.<br>Leave-one-out mean absolute log error and multiplicative factor: ${errors}. Selected: ${radar.calibration.chosen}. Training sample: ${radar.calibration.sample_size} tokened protocols.`;
   }
 
   const preTokenCount = radar.rows.filter(r => r.token_status === 'pre-token').length;
-  const liveCount = radar.rows.filter(r => r.token_status === 'live').length;
+  const liveCount = radar.already_live.length;
   const watchlistCovered = radar.watchlist_covered;
 
   headerStats.innerHTML = `
@@ -106,6 +109,10 @@
     if (y === null || y === undefined) return 'Unknown';
     return y.toFixed(2) + ' yrs';
   }
+
+  liveSummary.textContent = `${liveCount} protocols with a recorded symbol, Gecko ID, or positive market cap. These are excluded from launch ranking.`;
+  liveBody.innerHTML = radar.already_live.map(p => `<tr><td><strong>${p.name}</strong><div class="coverage-slug">${p.slug}</div></td><td>${p.category || 'Unassigned'}</td><td class="num">${formatUsd(p.tvl_usd)}</td><td class="num">${formatUsd(p.mcap_usd)}</td><td>${[p.symbol, p.gecko_id, p.mcap_usd > 0 ? 'positive market cap' : null].filter(Boolean).join(' · ')}</td></tr>`).join('');
+  liveFooter.textContent = `${liveCount} already-live protocols; none appear in the launch ranking.`;
 
   function computeFarmTotals(stepsDetail) {
     let totalCapital = 0;

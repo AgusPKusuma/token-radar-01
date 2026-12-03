@@ -28,9 +28,7 @@
           <input type="text" id="search-input" placeholder="Search protocol, slug, or chain..." autocomplete="off">
         </div>
         <div class="filter-group">
-          <button class="filter-btn active" data-filter="all">All Protocols</button>
-          <button class="filter-btn" data-filter="pre-token">Pre-Token</button>
-          <button class="filter-btn" data-filter="live">Live Tokens</button>
+          <button class="filter-btn active" data-filter="all">Pre-Token Launch Candidates</button>
         </div>
         <div class="select-wrapper">
           <select id="category-filter">
@@ -68,6 +66,14 @@
         <div class="table-footer" id="table-footer">
           Showing 0 protocols
         </div>
+      </section>
+
+      <section class="table-card live-card">
+        <div class="coverage-heading"><h2>Already live</h2><p id="live-summary"></p></div>
+        <div class="table-responsive live-scroll">
+          <table><thead><tr><th>Protocol</th><th>Category</th><th>TVL</th><th>Market cap</th><th>Recorded token evidence</th></tr></thead><tbody id="live-body"></tbody></table>
+        </div>
+        <div class="table-footer" id="live-footer"></div>
       </section>
 
       <section class="table-card coverage-card">
