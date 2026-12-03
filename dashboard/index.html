@@ -18,8 +18,8 @@
     </header>
 
     <section class="method-banner" id="method-banner">
-      <div class="banner-title">Valuation Model Note</div>
-      <p id="method-note-text">Protocols are ranked by Implied Value derived deterministically from TVL, 7-day TVL growth momentum, and protocol maturity (years since listing), anchored by market cap for live tokens.</p>
+      <div class="banner-title">How this radar works</div>
+      <p id="method-note-text">Implied values are this entry's own estimates, fitted from snapshot TVL, seven-day change and years since listed_at.</p>
     </section>
 
     <main class="main-content">
@@ -33,6 +33,13 @@
         <div class="select-wrapper">
           <select id="category-filter">
             <option value="">All Categories</option>
+          </select>
+        </div>
+        <div class="select-wrapper">
+          <select id="status-filter" aria-label="Filter by recorded token status">
+            <option value="">All statuses</option>
+            <option value="FARM">FARM verdict</option>
+            <option value="SKIP">SKIP verdict</option>
           </select>
         </div>
         <div class="select-wrapper">

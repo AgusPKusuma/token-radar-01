@@ -10,6 +10,7 @@
   const methodNoteText = document.getElementById('method-note-text');
   const searchInput = document.getElementById('search-input');
   const categoryFilter = document.getElementById('category-filter');
+  const statusFilter = document.getElementById('status-filter');
   const chainFilter = document.getElementById('chain-filter');
   const filterBtns = document.querySelectorAll('.filter-btn');
   const tableBody = document.getElementById('table-body');
@@ -26,9 +27,9 @@
 
   subtitleInfo.textContent = `Source: ${radar.source} | As of: ${radar.as_of} | Model: ${radar.model_version}`;
 
-  if (radar.model) {
-    const errors = radar.calibration.candidates.map(x => `${x.name}: log ${x.loo_log_error}, multiplicative ${x.loo_multiplicative_error}×`).join(' · ');
-    methodNoteText.innerHTML = `Only protocols with no recorded symbol, Gecko ID, or positive market cap are ranked as launch candidates. Implied value uses TVL, 7-day change, and maturity; a positive market cap caps the estimate.<br>Leave-one-out mean absolute log error and multiplicative factor: ${errors}. Selected: ${radar.calibration.chosen}. Training sample: ${radar.calibration.sample_size} tokened protocols.`;
+  if (radar.calibration) {
+    const errors = radar.calibration.candidates.map(x => `${x.name}: LOO log error ${x.loo_log_error}; multiplicative error ${x.loo_multiplicative_error}x`).join(' · ');
+    methodNoteText.textContent = `Implied values are this entry's own estimates. predictLog compares TVL-only log-log with TVL + change_7d + age, fitted on ${radar.calibration.sample_size} tokened protocols by leave-one-out. ${errors}. Selected: ${radar.calibration.chosen}.`;
   }
 
   const preTokenCount = radar.rows.filter(r => r.token_status === 'pre-token').length;
@@ -110,6 +111,12 @@
     return y.toFixed(2) + ' yrs';
   }
 
+  function valueRange(value) {
+    const selected = radar.calibration.candidates.find(x => x.name === radar.calibration.chosen);
+    const factor = selected ? selected.loo_multiplicative_error : 1;
+    return `${formatUsd(value / factor)} – ${formatUsd(value * factor)} (÷ / × ${factor} LOO factor)`;
+  }
+
   liveSummary.textContent = `${liveCount} protocols with a recorded symbol, Gecko ID, or positive market cap. These are excluded from launch ranking.`;
   liveBody.innerHTML = radar.already_live.map(p => `<tr><td><strong>${p.name}</strong><div class="coverage-slug">${p.slug}</div></td><td>${p.category || 'Unassigned'}</td><td class="num">${formatUsd(p.tvl_usd)}</td><td class="num">${formatUsd(p.mcap_usd)}</td><td>${[p.symbol, p.gecko_id, p.mcap_usd > 0 ? 'positive market cap' : null].filter(Boolean).join(' · ')}</td></tr>`).join('');
   liveFooter.textContent = `${liveCount} already-live protocols; none appear in the launch ranking.`;
@@ -148,7 +155,7 @@
 
   function renderTable() {
     let filtered = radar.rows.filter(r => {
-      if (currentStatusFilter !== 'all' && r.token_status !== currentStatusFilter) return false;
+      if (currentStatusFilter !== 'all' && !r.farm_verdict.startsWith(currentStatusFilter)) return false;
       if (currentCategory && r.category !== currentCategory) return false;
       if (currentChain && (!Array.isArray(r.chains) || !r.chains.includes(currentChain))) return false;
       if (searchQuery) {
@@ -219,9 +226,8 @@
     const displayChains = chainsArr.slice(0, 5).join(', ') + (chainsArr.length > 5 ? ` (+${chainsArr.length - 5} more)` : '');
     const fullChains = chainsArr.join(', ') || 'No chain';
     const farmTotals = computeFarmTotals(stepsDetail);
-    const growthCap = radar.model ? radar.model.growth_cap : 120;
-    const growthFloor = radar.model ? radar.model.growth_floor : -60;
-    const isCapped = r.change_7d !== null && (r.change_7d >= growthCap || r.change_7d <= growthFloor);
+    const selectedCalibration = radar.calibration.candidates.find(x => x.name === radar.calibration.chosen);
+    const looFactor = selectedCalibration ? selectedCalibration.loo_multiplicative_error : 1;
 
     modalBody.innerHTML = `
       <div class="modal-header-compact">
@@ -237,7 +243,7 @@
         <div class="stat-card"><span>Rank</span><strong>#${r.rank}</strong></div>
         <div class="stat-card"><span>TVL</span><strong>${formatUsd(r.tvl_usd)}</strong></div>
         <div class="stat-card"><span>Market Cap</span><strong>${formatUsd(r.mcap_usd)}</strong></div>
-        <div class="stat-card"><span>Implied Value</span><strong style="color: var(--accent-cyan);">${formatUsd(r.implied_value_usd)}</strong></div>
+        <div class="stat-card"><span>Implied Value · this entry's estimate</span><strong style="color: var(--accent-cyan);">${formatUsd(r.implied_value_usd)}</strong><small class="value-range">Range ${valueRange(r.implied_value_usd)}</small></div>
         <div class="stat-card"><span>7D Change</span><strong>${r.change_7d !== null ? (r.change_7d > 0 ? '+' : '') + r.change_7d.toFixed(1) + '%' : 'N/A'}</strong></div>
         <div class="stat-card"><span>Protocol Age</span><strong>${r.age_days !== null ? r.age_days + 'd (' + formatYears(r.years_listed) + ')' : 'Unknown'}</strong></div>
       </div>
@@ -257,31 +263,31 @@
               <tbody>
                 <tr>
                   <td>TVL</td>
-                  <td>Raw Input TVL</td>
+                  <td>Snapshot input</td>
                   <td class="num">${formatUsd(r.tvl_usd)}</td>
                 </tr>
                 <tr>
-                  <td>Base Multiple</td>
-                  <td>base_multiple</td>
-                  <td class="num">${r.base_multiple}</td>
+                  <td>7-day TVL change</td>
+                  <td>Snapshot input</td>
+                  <td class="num">${formatPct(r.change_7d)}</td>
                 </tr>
                 <tr>
-                  <td>7D Growth Momentum</td>
-                  <td>Change: ${r.change_7d !== null ? (r.change_7d > 0 ? '+' : '') + r.change_7d.toFixed(1) + '%' : '0%'}${isCapped ? ' (Capped)' : ''}</td>
-                  <td class="num">${r.growth_multiplier.toFixed(4)}x</td>
+                  <td>Years since listed_at</td>
+                  <td>As of ${radar.as_of}</td>
+                  <td class="num">${formatYears(r.years_listed)}</td>
                 </tr>
                 <tr>
-                  <td>Protocol Maturity</td>
-                  <td>Age: ${r.age_days !== null ? r.age_days + 'd' : '365d'}</td>
-                  <td class="num">${r.maturity_multiplier.toFixed(4)}x</td>
+                  <td>Fitted function</td>
+                  <td>Tokened protocols · LOO</td>
+                  <td class="num">${radar.calibration.chosen}</td>
                 </tr>
                 <tr>
-                  <td>Anchor / Cap</td>
-                  <td>${r.token_status === 'live' ? 'Market Cap Anchor' : 'Pre-Token Uncapped'}</td>
-                  <td style="font-family: var(--font-mono); font-size: 0.72rem;">${r.cap_or_anchor_applied}</td>
+                  <td>LOO multiplicative error</td>
+                  <td>Divide and multiply estimate by this factor</td>
+                  <td class="num">${looFactor}×</td>
                 </tr>
                 <tr style="background: rgba(56, 189, 248, 0.1); font-weight: 600;">
-                  <td colspan="2" style="color: var(--accent-cyan);">Implied Value</td>
+                  <td colspan="2" style="color: var(--accent-cyan);">Implied value · this entry's estimate</td>
                   <td class="num" style="color: var(--accent-cyan);">${formatUsd(r.implied_value_usd)}</td>
                 </tr>
               </tbody>
@@ -343,6 +349,11 @@
 
   categoryFilter.addEventListener('change', (e) => {
     currentCategory = e.target.value;
+    renderTable();
+  });
+
+  statusFilter.addEventListener('change', (e) => {
+    currentStatusFilter = e.target.value || 'all';
     renderTable();
   });
 
