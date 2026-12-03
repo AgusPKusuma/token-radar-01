@@ -43,7 +43,7 @@ export const MODEL: ModelConstants = {
   unknown_age_days: 365,
 };
 
-export const MODEL_VERSION = 'radar-1';
+export const MODEL_VERSION = 'radar-2';
 
 export interface FarmStep {
   text: string;
@@ -69,6 +69,7 @@ export interface BoardRow {
   gecko_id: string | null;
   symbol: string | null;
   token_status: 'live' | 'pre-token';
+  farm_verdict: string;
   age_days: number | null;
   years_listed: number | null;
   implied_value_usd: number;
@@ -105,6 +106,7 @@ export interface RadarRow {
   years_listed: number | null;
   implied_value_usd: number;
   token_status: 'live' | 'pre-token';
+  farm_verdict: string;
   valuation_basis: string;
   base_multiple: number;
   growth_pct: number;
@@ -132,7 +134,10 @@ export interface RadarData {
   model: ModelConstants;
   model_version: string;
   watchlist_size: number;
+  watchlist_covered: number;
   board_size: number;
+  calibration: { chosen: string; baseline_error: number; candidates: { name: string; loo_error: number }[]; beats_baseline: boolean; sample_size: number };
+  protocol_statuses: { slug: string; name: string; status: string; reason: string }[];
   rows: RadarRow[];
 }
 
@@ -186,7 +191,8 @@ export function impliedValue(protocol: SnapshotProtocol, asOf: string, model: Mo
   const base = protocol.tvl_usd * model.base_multiple;
   const rawModelVal = Math.max(1, Math.round(base * growthMult * maturityMult));
 
-  const isLive = protocol.mcap_usd !== null && protocol.mcap_usd > 0;
+  const hasMcap = protocol.mcap_usd !== null && protocol.mcap_usd > 0;
+  const isLive = hasMcap;
   if (isLive) {
     const mcap = protocol.mcap_usd!;
     const implied = Math.max(1, Math.min(mcap, rawModelVal));
@@ -194,16 +200,60 @@ export function impliedValue(protocol: SnapshotProtocol, asOf: string, model: Mo
     const capApplied = rawModelVal > mcap ? `Capped by live Market Cap ($${fmtNum(mcap)}), raw model was $${fmtNum(rawModelVal)}` : `Anchored by live Market Cap ($${fmtNum(mcap)}), model value $${fmtNum(rawModelVal)} used`;
     return { implied, growthPct, growthMult, maturityMult, age, yearsListed, basis, capApplied, growthCapped };
   } else {
-    const basis = `Computed from TVL ($${fmtNum(protocol.tvl_usd)}), 7d change (${growthPct}%), and maturity (${age ?? model.unknown_age_days}d) using base multiple ${model.base_multiple}.`;
-    const capApplied = 'None (pre-token model valuation without market cap anchor)';
+    const basis = `Computed from TVL ($${fmtNum(protocol.tvl_usd)}), 7d change (${growthPct}%), and maturity (${age ?? model.unknown_age_days}d) using base multiple ${model.base_multiple}; no positive market cap is recorded.`;
+    const capApplied = hasToken(protocol) ? 'No positive market cap recorded; token presence is indicated by symbol or Gecko ID.' : 'None (no token identifier or market cap recorded).';
     return { implied: rawModelVal, growthPct, growthMult, maturityMult, age, yearsListed, basis, capApplied, growthCapped };
   }
 }
 
 const VERSIONED = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
+const WRAPPED_STAKED = /\b(wrapped|staked|staking|restaked|bridged)\b/i;
+const EXCHANGES = /^(binance|coinbase|bybit|kraken|bitget|okx|bitfinex|gemini)\b/i;
+const NON_LAUNCH_CATEGORIES = /^(bridge|canonical bridge|liquid staking|liquid restaking|restaked btc|cex|chain|layer\s?1|layer\s?2|blockchain)$/i;
+
+function hasToken(p: SnapshotProtocol): boolean {
+  return !!p.symbol || !!p.gecko_id || (p.mcap_usd !== null && p.mcap_usd > 0);
+}
 
 export function isRankable(p: SnapshotProtocol): boolean {
-  return p.category !== 'CEX' && !VERSIONED.test(p.name);
+  const category = (p.category ?? '').trim();
+  const chains = p.chains.map((c) => c.toLowerCase());
+  return !NON_LAUNCH_CATEGORIES.test(category) && !VERSIONED.test(p.name) && !WRAPPED_STAKED.test(p.name) && !EXCHANGES.test(p.name) && !chains.some((c) => c === p.name.toLowerCase() || c === p.slug.toLowerCase());
+}
+
+type Calibration = RadarData['calibration'] & { base_multiple: number };
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+}
+function candidateFit(name: string, values: number[]): number {
+  if (name === 'median') return median(values);
+  if (name === 'geometric mean') return Math.exp(values.reduce((s, v) => s + Math.log(v), 0) / values.length);
+  const sorted = [...values].sort((a, b) => a - b);
+  const trim = Math.floor(sorted.length * 0.1);
+  const kept = sorted.slice(trim, Math.max(trim + 1, sorted.length - trim));
+  return kept.reduce((s, v) => s + v, 0) / kept.length;
+}
+function looError(name: string, ratios: number[], baseline = false): number {
+  if (ratios.length < 2) return Number.POSITIVE_INFINITY;
+  let total = 0;
+  for (let i = 0; i < ratios.length; i++) {
+    const training = ratios.filter((_, j) => j !== i);
+    const predicted = baseline ? 0.25 : candidateFit(name, training);
+    total += Math.abs(Math.log(Math.max(1e-9, predicted) / ratios[i]!));
+  }
+  return total / ratios.length;
+}
+const round6 = (v: number): number => Number.isFinite(v) ? Math.round(v * 1e6) / 1e6 : 0;
+export function fitCalibration(protocols: SnapshotProtocol[]): Calibration {
+  const ratios = protocols.filter(hasToken).filter((p) => p.tvl_usd > 0 && (p.mcap_usd ?? 0) > 0).map((p) => p.mcap_usd! / p.tvl_usd).filter((v) => Number.isFinite(v) && v > 0);
+  const names = ['mean', 'median', 'geometric mean'];
+  const candidates = names.map((name) => ({ name, loo_error: round6(looError(name, ratios)) }));
+  const baselineError = looError('baseline', ratios, true);
+  const best = [...candidates].sort((a, b) => a.loo_error - b.loo_error || a.name.localeCompare(b.name))[0]!;
+  const beatsBaseline = best.loo_error < baselineError;
+  return { chosen: best.name, baseline_error: round6(baselineError), candidates, beats_baseline: beatsBaseline, sample_size: ratios.length, base_multiple: ratios.length ? candidateFit(best.name, ratios) : 0.25 };
 }
 
 function bySlug(protocols: SnapshotProtocol[]): Map<string, SnapshotProtocol> {
@@ -230,9 +280,10 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
 
   const scored = [...chosen.values()].map((p) => {
     const { implied, growthPct, growthMult, maturityMult, age, yearsListed, basis, capApplied, growthCapped } = impliedValue(p, asOf, model);
-    const tokenStatus: 'live' | 'pre-token' = p.mcap_usd !== null && p.mcap_usd > 0 ? 'live' : 'pre-token';
+    const tokenStatus: 'live' | 'pre-token' = hasToken(p) ? 'live' : 'pre-token';
+    const farmVerdict = tokenStatus === 'live' ? 'SKIP — token recorded; this is not a pre-token farm candidate.' : !isRankable(p) ? 'SKIP — bridge, wrapped/staked asset, exchange, or chain category.' : 'FARM — eligible launch candidate; actions below are category-specific.';
     const steps = farmSteps(p, age);
-    return { p, implied, growthPct, growthMult, maturityMult, age, yearsListed, basis, capApplied, growthCapped, tokenStatus, steps };
+    return { p, implied, growthPct, growthMult, maturityMult, age, yearsListed, basis, capApplied, growthCapped, tokenStatus, farmVerdict, steps };
   });
 
   scored.sort((a, b) => b.implied - a.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
@@ -250,6 +301,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     gecko_id: s.p.gecko_id,
     symbol: s.p.symbol,
     token_status: s.tokenStatus,
+    farm_verdict: s.farmVerdict,
     age_days: s.age,
     years_listed: s.yearsListed,
     implied_value_usd: s.implied,
@@ -305,11 +357,14 @@ function actionFor(p: SnapshotProtocol, capital: number, chain: string): string 
   const c = (p.category ?? '').toLowerCase();
   const name = p.name;
   if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `Supply $${capital} of USDC to ${name} on ${chain} and keep the position open.`;
-  if (c.includes('dex') || c.includes('yield') || c.includes('leveraged farm')) return `Provide $${capital} of liquidity to ${name}'s main pool on ${chain} and keep the position open.`;
+  if (c.includes('dex') || c.includes('yield') || c.includes('leveraged farm')) return `Provide $${capital} of liquidity to ${name}'s main pool on ${chain}, choose a deep stable or major-asset pair, and keep the position open.`;
   if (c.includes('bridge')) return `Bridge $${capital} of USDC to ${chain} through ${name} and use the bridged funds in its app.`;
   if (c.includes('staking') || c.includes('restak')) return `Stake $${capital} of the chain's staking asset through ${name} and keep the receipt.`;
   if (c.includes('perpetual') || c.includes('derivative')) return `Deposit $${capital} of USDC as margin on ${name} and open one small hedge.`;
-  if (c.includes('prediction')) return `Fund $${capital} and place one market position on ${name}.`;
+  if (c.includes('prediction')) return `Fund $${capital} on ${name}, place a small position in a liquid market, then close it after recording the transaction.`;
+  if (c.includes('oracle')) return `Use ${name}'s public dashboard or test environment on ${chain}; submit a sample query only if its published interface permits it.`;
+  if (c.includes('privacy')) return `Complete one low-value private transfer or proof workflow in ${name} on ${chain}, and retain the transaction receipt.`;
+  if (c.includes('gaming') || c.includes('nft')) return `Complete one low-cost in-app action on ${name} on ${chain} and retain the transaction receipt.`;
   if (c.includes('curator') || c.includes('allocator')) return `Deposit $${capital} into a ${name} vault on ${chain} and keep the shares.`;
   if (c.includes('stable')) return `Mint or deposit $${capital} of the stable asset through ${name} on ${chain}.`;
   if (c.includes('rwa')) return `Mint $${capital} of the protocol's yield asset on ${chain} and hold it.`;
@@ -391,6 +446,7 @@ export function radarRow(row: BoardRow): RadarRow {
     years_listed: row.years_listed,
     implied_value_usd: row.implied_value_usd,
     token_status: row.token_status,
+    farm_verdict: row.farm_verdict,
     valuation_basis: row.valuation_basis,
     base_multiple: row.base_multiple,
     growth_pct: row.growth_pct,
@@ -404,16 +460,29 @@ export function radarRow(row: BoardRow): RadarRow {
 }
 
 export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): { board: BoardRow[]; radar: RadarData } {
-  const board = buildBoard(snapshot, model);
+  const calibration = fitCalibration(snapshot.protocols);
+  const fittedModel = { ...model, base_multiple: model === MODEL ? calibration.base_multiple : model.base_multiple };
+  const board = buildBoard(snapshot, fittedModel);
   const asOf = resolveAsOf(snapshot);
+  const ranked = new Set(board.map((row) => row.slug));
+  const watchlist = new Set(snapshot.watchlist);
+  const protocol_statuses = snapshot.protocols.map((p) => {
+    if (ranked.has(p.slug)) return { slug: p.slug, name: p.name, status: hasToken(p) ? 'ranked · token recorded' : 'ranked · no token recorded', reason: watchlist.has(p.slug) ? 'Required watchlist slug; included in the ranked board.' : 'Eligible launch candidate; included in the ranked board.' };
+    if (hasToken(p)) return { slug: p.slug, name: p.name, status: 'skipped · token recorded', reason: 'A symbol, Gecko ID, or positive market cap is recorded; not classified as pre-token.' };
+    if (!isRankable(p)) return { slug: p.slug, name: p.name, status: 'skipped · non-launch asset', reason: `Category/name/chain identifies a bridge, wrapped or staked asset, exchange, or chain (${p.category ?? 'uncategorized'}).` };
+    return { slug: p.slug, name: p.name, status: 'skipped · not selected', reason: 'Eligible, but outside the ranked board selection.' };
+  });
   const radar: RadarData = {
     as_of: asOf,
     source: snapshot.source,
     floor_usd: snapshot.floor_usd,
-    model,
+    model: fittedModel,
     model_version: MODEL_VERSION,
     watchlist_size: snapshot.watchlist.length,
+    watchlist_covered: snapshot.watchlist.filter((slug) => ranked.has(slug)).length,
     board_size: board.length,
+    calibration: { chosen: calibration.chosen, baseline_error: calibration.baseline_error, candidates: calibration.candidates, beats_baseline: calibration.beats_baseline, sample_size: calibration.sample_size },
+    protocol_statuses,
     rows: board.map(radarRow),
   };
   return { board, radar };

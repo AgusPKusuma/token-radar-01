@@ -14,6 +14,9 @@
   const filterBtns = document.querySelectorAll('.filter-btn');
   const tableBody = document.getElementById('table-body');
   const tableFooter = document.getElementById('table-footer');
+  const coverageSummary = document.getElementById('coverage-summary');
+  const coverageBody = document.getElementById('coverage-body');
+  const coverageFooter = document.getElementById('coverage-footer');
   const detailModal = document.getElementById('detail-modal');
   const modalClose = document.getElementById('modal-close');
   const modalBody = document.getElementById('modal-body');
@@ -21,14 +24,13 @@
   subtitleInfo.textContent = `Source: ${radar.source} | As of: ${radar.as_of} | Model: ${radar.model_version}`;
 
   if (radar.model) {
-    methodNoteText.innerHTML = 
-      `Formula: Implied Value = max(1, min(Market Cap, TVL &times; base_multiple &times; (1 + growth_pct &times; growth_weight) &times; maturity_multiplier))<br>` +
-      `Constants: base_multiple = ${radar.model.base_multiple}, growth_weight = ${radar.model.growth_weight}, growth_floor = ${radar.model.growth_floor}%, growth_cap = ${radar.model.growth_cap}%, maturity_floor = ${radar.model.maturity_floor}, maturity_range = ${radar.model.maturity_range}, maturity_days = ${radar.model.maturity_days}d, unknown_age_days = ${radar.model.unknown_age_days}d`;
+    const errors = radar.calibration.candidates.map(x => `${x.name}: ${x.loo_error}`).join(' · ');
+    methodNoteText.innerHTML = `Implied value uses TVL, 7-day change and maturity; recorded token market caps cap the estimate. Base multiple: ${radar.model.base_multiple} from the best fitted model (${radar.calibration.chosen}).<br>Leave-one-out mean absolute log error: ${errors} · fixed 0.25 baseline: ${radar.calibration.baseline_error}. ${radar.calibration.beats_baseline ? 'The best fitted model beats baseline.' : 'No fitted model beats baseline; the best fitted model is still used.'} Sample: ${radar.calibration.sample_size} tokened protocols.`;
   }
 
   const preTokenCount = radar.rows.filter(r => r.token_status === 'pre-token').length;
   const liveCount = radar.rows.filter(r => r.token_status === 'live').length;
-  const watchlistCovered = Math.min(radar.watchlist_size, radar.rows.length);
+  const watchlistCovered = radar.watchlist_covered;
 
   headerStats.innerHTML = `
     <div class="stat-pill">
@@ -37,7 +39,7 @@
     </div>
     <div class="stat-pill">
       <span>Watchlist</span>
-      <strong>${watchlistCovered}/40</strong>
+      <strong>${watchlistCovered}/${radar.watchlist_size}</strong>
     </div>
     <div class="stat-pill">
       <span>Pre-Token</span>
@@ -48,6 +50,10 @@
       <strong>${liveCount}</strong>
     </div>
   `;
+
+  coverageSummary.textContent = `${radar.protocol_statuses.length} of ${radar.protocol_statuses.length} protocols accounted for. Watchlist coverage ${watchlistCovered}/${radar.watchlist_size}.`;
+  coverageBody.innerHTML = radar.protocol_statuses.map(p => `<tr><td><strong>${p.name}</strong><div class="coverage-slug">${p.slug}</div></td><td>${p.status}</td><td>${p.reason}</td></tr>`).join('');
+  coverageFooter.textContent = `All ${radar.protocol_statuses.length} snapshot protocols have a status and reason.`;
 
   const categories = [...new Set(radar.rows.map(r => r.category).filter(Boolean))].sort();
   categories.forEach(cat => {
@@ -282,6 +288,7 @@
         <div class="modal-col">
           <h3>Farm plan</h3>
           <div class="table-responsive">
+            <p class="farm-verdict">${r.farm_verdict}</p>
             <table class="farm-steps-table">
               <thead>
                 <tr>
@@ -293,7 +300,7 @@
               <tbody>
                 ${stepsDetail.map((step, idx) => `
                   <tr>
-                    <td style="font-family: var(--font-mono); font-size: 0.72rem;">#${idx + 1}: ${step.text.slice(0, 38)}...</td>
+                    <td style="font-family: var(--font-mono); font-size: 0.72rem; white-space: normal;">#${idx + 1}: ${step.text}</td>
                     <td style="font-family: var(--font-mono); font-size: 0.72rem; color: var(--accent-amber);">${step.cost}</td>
                     <td style="font-family: var(--font-mono); font-size: 0.72rem; color: var(--accent-cyan);">${step.time}</td>
                   </tr>

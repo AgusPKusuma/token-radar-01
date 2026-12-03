@@ -414,3 +414,15 @@ tbody tr:hover {
   border-top: 1px solid var(--border-color);
   padding-top: 0.5rem;
 }
+
+.coverage-card { margin-top: 1rem; }
+.coverage-heading { padding: 0.75rem 0.9rem 0.45rem; }
+.coverage-heading h2 { margin: 0; font-size: 0.95rem; }
+.coverage-heading p { margin: 0.25rem 0 0; color: var(--text-muted); font-size: 0.72rem; }
+.coverage-scroll { max-height: 28rem; overflow: auto; }
+.coverage-scroll th { position: sticky; top: 0; z-index: 1; }
+.coverage-scroll td { vertical-align: top; white-space: normal; }
+.coverage-scroll td:first-child { min-width: 10rem; }
+.coverage-scroll td:nth-child(2) { min-width: 11rem; }
+.coverage-slug { color: var(--text-muted); font: 0.68rem var(--font-mono); }
+.farm-verdict { padding: 0.55rem 0.65rem; margin: 0 0 0.5rem; border: 1px solid var(--border-color); border-radius: 6px; font-size: 0.78rem; }
