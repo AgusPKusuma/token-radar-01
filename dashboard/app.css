@@ -26,7 +26,7 @@ h1 { margin: 0; font-size: clamp(30px, 4vw, 44px); letter-spacing: -.045em; line
 .stats b { font: 600 21px var(--mono); }
 .stats span { color: var(--muted); font: 10px var(--mono); text-transform: uppercase; }
 .method { margin: 12px 0; padding: 10px 14px; background: #e8eee7; border-left: 3px solid var(--green); }
-.topbar + .method { max-height: 320px; overflow: auto; }
+.topbar + .method { max-height: none; overflow: visible; }
 .method h2 { margin: 0 0 4px; font-size: 15px; }
 .method-lines { display: grid; min-width: 0; gap: 2px; font-size: 12px; line-height: 1.3; }
 .method-line { display: grid; min-width: 0; grid-template-columns: 110px minmax(0, 1fr); align-items: start; }
