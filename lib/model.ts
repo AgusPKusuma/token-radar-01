@@ -44,7 +44,6 @@ export interface BoardRow {
   listed_at: string | null;
   gecko_id: string | null;
   symbol: string | null;
-  token_status: 'live' | 'pre-token';
   farm_verdict: string;
   farm_reason: string;
   age_days: number | null;
@@ -280,8 +279,8 @@ function calibrate(protocols: SnapshotProtocol[], asOf: string): { candidates: R
 
 function gasEstimate(p: SnapshotProtocol): { cost: string; dollars: number; tier: string } {
   const chain = p.chains[0] ?? 'its primary chain';
-  if (/^ethereum$/i.test(chain)) return { cost: 'estimated Ethereum mainnet gas: $8-$18', dollars: 12, tier: 'Ethereum mainnet' };
-  return { cost: `estimated ${chain} gas: $0.10-$2`, dollars: 1, tier: 'other chain' };
+  if (/^ethereum$/i.test(chain)) return { cost: 'Ethereum mainnet estimate: $8-$18 gas', dollars: 12, tier: 'Ethereum mainnet' };
+  return { cost: `Other-chain estimate (${chain}): $0.10-$2 gas`, dollars: 1, tier: 'other chains' };
 }
 
 function capitalFor(p: SnapshotProtocol): number {
@@ -387,7 +386,7 @@ function chooseThresholds(rows: { p: SnapshotProtocol; value: number }[]): Radar
   let count = classify(changeMin, valueMin);
   const n = rankable.length;
   let adaptive = false;
-  let note = 'Default rule: change_7d >= -10 (null passes) and lower value >= $5,000,000.';
+  let note = 'FARM when change_7d >= -10 (or null) and implied value divided by the LOO factor >= $5,000,000.';
   if (n > 0 && (count < Math.ceil(n * 0.1) || n - count < Math.ceil(n * 0.1))) {
     adaptive = true;
     const changes = rankable.map(r => r.p.change_7d === null ? 120 : Math.max(-60, Math.min(120, r.p.change_7d)));
@@ -395,11 +394,11 @@ function chooseThresholds(rows: { p: SnapshotProtocol; value: number }[]): Radar
     if (count < Math.ceil(n * 0.1)) {
       changeMin = quantile(changes, 0.2);
       valueMin = quantile(values, 0.2);
-      note = 'Adaptive rule: default FARM share was under 10%; change and lower-value thresholds use board 20th-percentile cutoffs.';
+      note = 'Adaptive board rule: default FARM share was under 10%; change and lower-value thresholds use board 20th-percentile quantiles.';
     } else {
       changeMin = quantile(changes, 0.8);
       valueMin = quantile(values, 0.8);
-      note = 'Adaptive rule: default SKIP share was under 10%; change and lower-value thresholds use board 80th-percentile cutoffs.';
+      note = 'Adaptive board rule: default SKIP share was under 10%; change and lower-value thresholds use board 80th-percentile quantiles.';
     }
   }
   return { change_7d_min: changeMin, lower_value_usd_min: valueMin, adaptive, note };
@@ -408,8 +407,8 @@ function chooseThresholds(rows: { p: SnapshotProtocol; value: number }[]): Radar
 function verdict(p: SnapshotProtocol, lowerValue: number, thresholds: RadarData['calibration']['verdict_thresholds']): { text: string; reason: string } {
   if (excludedCategory(p)) return { text: 'SKIP', reason: `Category ${p.category} is non-rankable under the category rule.` };
   if (structuralExclusion(p)) return { text: 'SKIP', reason: 'Structural rule marks this protocol as a versioned product or chain record.' };
-  if (p.change_7d !== null && p.change_7d < thresholds.change_7d_min) return { text: 'SKIP', reason: `7-day change ${p.change_7d}% is below the ${thresholds.change_7d_min}% threshold.` };
-  if (lowerValue < thresholds.lower_value_usd_min) return { text: 'SKIP', reason: `Lower estimate $${Math.round(lowerValue).toLocaleString('en-US')} is below the $${Math.round(thresholds.lower_value_usd_min).toLocaleString('en-US')} threshold.` };
+  if (p.change_7d !== null && p.change_7d < thresholds.change_7d_min) return { text: 'SKIP', reason: `Fail: 7-day change ${p.change_7d}% is below the ${thresholds.change_7d_min}% threshold.` };
+  if (lowerValue < thresholds.lower_value_usd_min) return { text: 'SKIP', reason: `Fail: implied value divided by the LOO factor is $${Math.round(lowerValue).toLocaleString('en-US')}, below the $${Math.round(thresholds.lower_value_usd_min).toLocaleString('en-US')} threshold.` };
   return { text: 'FARM', reason: 'Passes category, change, and lower-value thresholds.' };
 }
 
@@ -438,7 +437,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     const equation = `${round6(coeff[0]!)} + ${round6(coeff[1]!)}*ln(TVL)`
       + (usesExtended ? ` + ${round6(coeff[2]!)}*change_7d_clipped + ${round6(coeff[3]!)}*log1p_years_listed` : '')
       + (calibration.fit.name === MODEL_NAMES[2] ? ` + category_adjustment(${round6(effect?.adjustment ?? 0)})` : '');
-    const inputs = [`TVL=$${r.p.tvl_usd}`]
+    const inputs = [`ln(TVL USD)=${round6(Math.log(Math.max(1, r.p.tvl_usd)))}`]
       .concat(usesExtended ? [`change_7d_clipped=${round6(x[2]!)}`, `log1p_years_listed=${round6(x[3]!)}`] : [])
       .concat(calibration.fit.name === MODEL_NAMES[2] ? [`category residual adjustment=${round6(effect?.adjustment ?? 0)}`] : []);
     const basis = `Fitted ${calibration.fit.name}: log(value)=${equation}; used inputs: ${inputs.join(', ')}; estimate=$${r.implied}.`;
@@ -446,7 +445,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     return {
       rank: 0, slug: r.p.slug, name: r.p.name, category: r.p.category, chains: r.p.chains,
       tvl_usd: r.p.tvl_usd, change_7d: r.p.change_7d, mcap_usd: r.p.mcap_usd, listed_at: r.p.listed_at,
-      gecko_id: r.p.gecko_id, symbol: r.p.symbol, token_status: 'pre-token' as const,
+      gecko_id: r.p.gecko_id, symbol: r.p.symbol,
       farm_verdict: decision.text, farm_reason: decision.reason, age_days: r.age,
       years_listed: r.years === null ? null : Number(r.years.toFixed(2)), implied_value_usd: r.implied,
       valuation_basis: basis, farm_steps_detail: steps, farm_steps: steps.map(farmStepText),
@@ -464,7 +463,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
   const already_live = snapshot.protocols.filter(hasToken).map(p => ({ slug: p.slug, name: p.name, category: p.category, chains: p.chains, tvl_usd: p.tvl_usd, mcap_usd: p.mcap_usd, symbol: p.symbol, gecko_id: p.gecko_id }));
   const radar: RadarData = {
     as_of: asOf, source: snapshot.source, floor_usd: snapshot.floor_usd,
-    model_version: 'loo-regression-4', watchlist_size: snapshot.watchlist.length,
+    model_version: 'loo-regression-5', watchlist_size: snapshot.watchlist.length,
     watchlist_covered: snapshot.watchlist.filter(s => ranked.has(s)).length, board_size: board.length,
     calibration: { chosen: calibration.fit.name, sample_size: calibration.sampleSize, candidates: calibration.candidates, fitted: calibration.publicFit, verdict_thresholds: thresholds },
     already_live, protocol_statuses, rows: board,

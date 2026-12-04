@@ -25,21 +25,24 @@
   const pct = n => n === null || n === undefined ? 'Not reported' : `${n > 0 ? '+' : ''}${n.toFixed(1)}%`;
   const years = n => n === null || n === undefined ? 'Unknown' : `${n.toFixed(2)} years`;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-  const signed = n => `${n >= 0 ? '+' : ''}${Number(n).toFixed(6)}`;
 
   byId('subtitle-info').textContent = `${radar.source} | Snapshot date ${radar.as_of} | ${radar.model_version}`;
   const farmCount = radar.rows.filter(r => r.farm_verdict === 'FARM').length;
   const skipCount = radar.rows.length - farmCount;
   byId('header-stats').innerHTML = `<div><b>${radar.board_size}</b><span>Rows</span></div><div><b>${radar.watchlist_covered}/${radar.watchlist_size}</b><span>Watchlist</span></div><div><b>${farmCount}</b><span>FARM</span></div><div><b>${skipCount}</b><span>SKIP</span></div>`;
   const c = radar.calibration.fitted.coefficients;
-  const equation = radar.calibration.fitted.features.filter(key => key !== 'intercept').map(key => `${signed(c[key] || 0)} * ${key}`).join(' + ');
-  const intercept = signed(c.intercept || 0);
+  const equation = radar.calibration.fitted.features.filter(key => key !== 'intercept').map(key => {
+    const value = Number(c[key] || 0);
+    return `${value >= 0 ? '+' : '-'} ${Math.abs(value).toFixed(6)} * ${key}`;
+  }).join(' ');
+  const intercept = Number(c.intercept || 0).toFixed(6);
   const categoryPart = radar.calibration.chosen.includes('category residual') ? ' + category median residual * n/(n+5)' : '';
   const threshold = radar.calibration.verdict_thresholds;
-  byId('formula').textContent = `Selected ${radar.calibration.chosen}. log(implied value USD) = ${intercept}${equation ? ` + ${equation}` : ''}${categoryPart}. Category residual shrinks toward zero with k=5. Mean LOO errors: ${radar.calibration.candidates.map(x => `${x.name}: ${x.loo_log_error} log / ${x.loo_multiplicative_error}x`).join(' | ')}. Verdict thresholds: change >= ${threshold.change_7d_min}% (or null) and lower value >= ${usd(threshold.lower_value_usd_min)}. ${threshold.note}`;
+  const transforms = radar.calibration.fitted.features.includes('change_7d_clipped') ? ' Inputs: ln(TVL USD), change_7d clipped to [-60, 120] and median-imputed per fold, and log1p(years since listed_at) median-imputed per fold.' : ' Input: ln(TVL USD).';
+  byId('formula').textContent = `Selected ${radar.calibration.chosen}. log(implied value USD) = ${intercept}${equation ? ` ${equation}` : ''}${categoryPart}.${transforms} Category residual shrinks toward zero with k=5 when used. Mean LOO errors: ${radar.calibration.candidates.map(x => `${x.name}: ${x.loo_log_error} log / ${x.loo_multiplicative_error}x`).join(' | ')}. Verdict thresholds: change >= ${threshold.change_7d_min}% (or null) and lower value >= ${usd(threshold.lower_value_usd_min)}. ${threshold.note}`;
 
   for (const [select, values] of [[categorySelect, radar.rows.map(r => r.category)], [chainSelect, radar.rows.flatMap(r => r.chains)]]) {
-    [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b)).forEach(value => {
+    [...new Set(values.filter(value => value !== null && value !== undefined && value !== ''))].sort((a, b) => a.localeCompare(b)).forEach(value => {
       const option = document.createElement('option'); option.value = value; option.textContent = value; select.appendChild(option);
     });
   }
@@ -74,13 +77,16 @@
     const cat = r.category || 'Unassigned';
     const effect = effects.get(cat);
     const uses = feature => fit.features.includes(feature);
-    const inputRows = [
-      ['TVL', usd(r.tvl_usd), true],
-      ['7-day change', pct(r.change_7d), uses('change_7d_clipped')],
-      ['Years since listed_at', years(r.years_listed), uses('log1p_years_listed')],
+    const changeInput = r.change_7d === null ? (fit.imputation?.change_7d ?? 0) : Math.max(-60, Math.min(120, r.change_7d));
+    const ageInput = r.years_listed === null ? (fit.imputation?.log_age ?? 0) : Math.log1p(r.years_listed);
+    const allInputRows = [
+      ['ln(TVL USD)', Math.log(Math.max(1, r.tvl_usd)).toFixed(6), true],
+      ['7-day change clipped to [-60, 120]', r.change_7d === null ? `${changeInput.toFixed(6)} (fold median imputation)` : `${changeInput.toFixed(6)}%`, uses('change_7d_clipped')],
+      ['log1p(years since listed_at)', r.years_listed === null ? `${ageInput.toFixed(6)} (fold median imputation)` : ageInput.toFixed(6), uses('log1p_years_listed')],
       ['Category residual', effect ? `${effect.adjustment.toFixed(6)} log units` : '0 log units', fit.name.includes('category residual')],
       ['Market cap', usd(r.mcap_usd), false],
     ];
+    const inputRows = [...allInputRows.filter(([, , used]) => used), ...allInputRows.filter(([, , used]) => !used)];
     const lower = r.implied_value_usd / factor, upper = r.implied_value_usd * factor;
     const gasLabel = r.farm_steps_detail.find(s => s.gas_usd > 0)?.cost || 'No on-chain gas estimate';
     const plan = r.farm_steps_detail.map((s, i) => `<tr><td>${i + 1}. ${esc(s.text)}</td><td>${esc(s.cost)}</td><td>${esc(s.time)}</td></tr>`).join('');

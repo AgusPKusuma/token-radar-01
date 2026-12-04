@@ -78,10 +78,13 @@ for (const name of shots) {
 
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
 
-const liveCount = board.filter((r) => r.token_status === 'live').length;
-const preCount = board.filter((r) => r.token_status === 'pre-token').length;
+const farmCount = board.filter((r) => r.farm_verdict === 'FARM').length;
+const skipCount = board.length - farmCount;
+const samplePlans = new Map<string, typeof board[number]>();
+for (const row of board) if (row.category && !samplePlans.has(row.category)) samplePlans.set(row.category, row);
 
 process.stdout.write(
-  `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${preCount} pre-token, ${liveCount} live)\n` +
+  `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored; FARM ${farmCount}, SKIP ${skipCount}\n` +
     `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (3 files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
 );
+for (const [category, row] of [...samplePlans].slice(0, 4)) process.stdout.write(`sample plan [${category}] ${row.name}:\n${row.farm_steps.map((step, i) => `  ${i + 1}. ${step}`).join('\n')}\n`);
