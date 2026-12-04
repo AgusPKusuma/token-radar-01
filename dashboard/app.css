@@ -40,12 +40,12 @@ h1 { margin: 0; font-size: clamp(30px, 4vw, 44px); letter-spacing: -.045em; line
 .candidate-table td:nth-child(n+2) { white-space: nowrap; font-family: var(--mono); font-size: 11px; }
 .candidate-table .chosen-fit { background: var(--green-soft); font-weight: 700; }
 .exclusion-note { color: var(--muted); }
-.controls { display: flex; min-width: 0; gap: 9px; flex-wrap: wrap; margin: 18px 0 12px; }
+.controls { display: flex; min-width: 0; gap: 9px; flex-wrap: wrap; margin: 8px 0; }
 input, select { min-height: 38px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 3px; background: var(--surface); color: var(--ink); font: 13px var(--sans); }
 input { min-width: 250px; flex: 1; }
 select { min-width: 148px; }
 .panel { min-width: 0; margin-top: 12px; border: 1px solid var(--line); background: var(--surface); }
-.table-wrap { min-width: 0; overflow-x: auto; overflow-y: auto; max-height: 70vh; }
+.table-wrap { min-width: 0; overflow-x: auto; overflow-y: auto; max-height: 38vh; }
 table { width: 100%; border-collapse: collapse; font-size: 12px; text-align: left; }
 th { position: sticky; top: 0; z-index: 1; padding: 10px 12px; background: #e9ece5; color: #4b5852; font: 600 10px var(--mono); text-transform: uppercase; white-space: nowrap; }
 th[data-sort] { cursor: pointer; }
@@ -66,7 +66,12 @@ td.value { color: var(--green); font: 600 12px var(--mono); white-space: nowrap;
 .section-head { padding: 14px 16px 9px; }
 .section-head h2 { margin: 0; font-size: 15px; }
 .section-head p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
-.live-panel .table-wrap, .audit-panel .table-wrap { max-height: 360px; }
+.live-panel .table-wrap, .audit-panel .table-wrap { max-height: 20vh; }
+.method.filtered { padding: 5px 10px; margin: 6px 0; }
+.method.filtered h2, .method.filtered .method-line { display: none; }
+.method.filtered .method-line:last-child { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+.method.filtered .method-line:last-child strong { display: none; }
+.method.filtered .method-line:last-child span { display: block; overflow: hidden; text-overflow: ellipsis; }
 .overlay { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 12px; background: rgba(10, 17, 14, .84); }
 .overlay.hidden { display: none; }
 .detail { position: relative; width: min(1180px, calc(100vw - 32px)); max-width: calc(100vw - 32px); min-width: 0; max-height: calc(100vh - 24px); overflow: auto; padding: 14px 18px; background: var(--surface); border: 1px solid var(--line); }

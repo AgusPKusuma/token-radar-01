@@ -4,19 +4,21 @@
 [![rank](https://make.fun/badge/token-radar-01/AgusPKusuma/token-radar-01/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![reward](https://make.fun/badge/token-radar-01/AgusPKusuma/token-radar-01/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 
-Token launch radar: reads a sealed DefiLlama snapshot and writes a deterministic ranked board and offline dashboard. Implied USD is the exponential of a fitted log-value regression on log TVL, with 7-day TVL change and log years listed tested by leave-one-out and older-to-newer holdouts against a flat TVL-multiple baseline. It uses fitted terms supported by both holdouts; otherwise it applies bounded growth and age adjustments explicitly labeled as assumptions. No protocol names are hardcoded. Records with a token identifier or positive market cap are listed in a separate live-token section.
+Token launch radar for a sealed DefiLlama snapshot. The program writes an offline ranked board and dashboard using Node.js built-ins only. It makes no network requests and uses no randomness. The fitted value and ranking formula are unchanged: log market cap is fitted from log TVL, with candidate growth, age, and category terms evaluated by leave-one-out and older-to-newer errors. The dashboard displays each candidate's errors.
 
-Eligibility keeps every watchlist slug. Below-floor, non-watchlist rows are screened for the watchlist exclusions: excluded categories, version markers, whole-word wrapped/staked/staking, exchange name prefixes, and restaking or bridge products. The dashboard reports exclusion counts by reason. Other un-tokened protocols remain eligible for the radar.
+Each detail view shows the fitted TVL base, used growth and age factors, and category factor when used. Factors are shown to three decimals. Recompute evaluates the full formula against the recorded value. Farm costs are gas plus a 4% yearly capital charge for the hold, rounded to cents; principal is reported separately as capital at risk. Breakeven shows the cost in USD and its 1-in-N share of implied value.
 
-Each detail view shows the model factors, both holdout errors, per-step costs and times, capital, estimated gas range on the cheapest listed chain, hours and elapsed days. The plan includes capital at risk, gas, and a 4% yearly capital cost assumption in total cost, then reports the implied-value breakeven airdrop share. Verdict thresholds are FARM (nonnegative 7-day change, lower estimate at the fitted board threshold, and breakeven at most 1%), THIN (change at least -10% and lower estimate at least $1M), and SKIP otherwise.
+The fixed verdict rule is stated once in the dashboard: SKIP if 7d change is below -10%, implied value is below $1M, or high cost exceeds 10% of capital; FARM if change is at least 0%, implied value is at least $5M, and high cost is at most 2% of capital; otherwise THIN. Exclusions use one reason per protocol, with an asserted total for ranked plus excluded records.
 
-## Run it
+The board keeps every watchlist protocol and can include other eligible protocols. Token records appear in a separate table. Each board row has concrete farm steps, estimated gas, costs, and time. Filters, sorting, and detail views work offline.
+
+## Run
 
 ```sh
 MAKEFUN_INPUT_DIR=path/to/input MAKEFUN_OUTPUT_DIR=out node main.ts
 ```
 
-The program uses only Node.js built-ins and performs no network requests. It writes `board.json`, `data.js`, the dashboard, copied screenshots, and a dossier under the output directory. The dashboard is sortable, filterable, includes a per-protocol detail view, and has an in-page formula recompute check.
+The output directory receives `board.json`, `data.js`, `dashboard/`, copied screenshots, and `dossier.json`.
 
 ---
 

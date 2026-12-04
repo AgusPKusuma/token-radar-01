@@ -90,4 +90,11 @@ process.stdout.write(
 );
 for (const [category, row] of [...samplePlans].slice(0, 4)) process.stdout.write(`sample plan [${category}] ${row.name}:\n${row.farm_steps.map((step, i) => `  ${i + 1}. ${step}`).join('\n')}\n`);
 process.stdout.write(`token radar: top 15 by implied value\n${board.slice(0, 15).map(r => `  ${r.rank}. ${r.name} (${r.slug}) $${r.implied_value_usd}`).join('\n')}\n`);
+const sentora = board.find(r => r.slug === 'sentora-curator');
+if (sentora) {
+  const f = sentora.factor_details, t = sentora.farm_totals;
+  const exactCategory = f.category_used ? ` x ${f.category_factor.toFixed(6)}` : '';
+  process.stdout.write(`Sentora full calculation: $${f.base_value_usd.toFixed(2)} x ${f.growth_factor.toFixed(6)} x ${f.age_factor.toFixed(6)}${exactCategory} = $${sentora.implied_value_usd} (recorded); detail factors rounded to 3 decimals\n`);
+  process.stdout.write(`Sentora costs: gas $${t.gas_low_usd.toFixed(2)}-$${t.gas_high_usd.toFixed(2)} + 4% yearly charge $${t.capital_cost_usd.toFixed(2)} = $${t.total_cost_low_usd.toFixed(2)}-$${t.total_cost_high_usd.toFixed(2)}; capital $${t.capital_usd} excluded; breakeven 1 in ${Math.round(1 / t.breakeven_high)} to 1 in ${Math.round(1 / t.breakeven_low)} of implied value\n`);
+}
 process.stdout.write(`token radar: excluded counts ${JSON.stringify(radar.exclusion_counts)}\n`);
