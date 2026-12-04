@@ -51,6 +51,10 @@ vm.runInContext(dataSource, context, { filename: 'data.js' });
 vm.runInContext(appSource, context, { filename: 'app.js' });
 const radar = context.window.RADAR;
 assert.ok(radar?.rows?.length, 'data.js loaded a non-empty ranked board');
+assert.equal(radar.token_odds_model.trained_count, radar.token_odds_model.token_recorded_count + radar.token_odds_model.no_token_recorded_count, 'odds fit uses both binary outcomes');
+assert.ok(Number.isFinite(radar.token_odds_model.loo.model_log_loss) && Number.isFinite(radar.token_odds_model.chronological.model_auc), 'odds holdout metrics are finite');
+assert.equal(radar.token_odds_model.used_for_value, false, 'odds do not perturb the preserved value model');
+assert.ok(radar.token_odds_model.multiplier.includes('1.000x'), 'odds multiplier is explicit');
 
 const visibleRows = () => elements['table-body'].querySelectorAll('[data-slug]').map((row) => row.dataset.slug);
 assert.equal(visibleRows().length, radar.rows.length, 'initial render shows every ranked row');
@@ -61,6 +65,12 @@ for (const row of radar.rows) {
   assert.ok(elements['modal-body'].innerHTML.includes(row.name), `detail opens for ${row.slug}`);
   assert.ok(elements['modal-body'].innerHTML.includes('MATCH'), `detail calculation matches for ${row.slug}`);
   assert.ok(!elements['modal-body'].innerHTML.includes('MISMATCH'), `detail has no mismatch for ${row.slug}`);
+  assert.ok(Number.isFinite(row.token_odds) && row.token_odds >= 0 && row.token_odds <= 1, `token odds exist for ${row.slug}`);
+  assert.equal(row.token_odds_multiplier, 1, `value multiplier preserves the existing value for ${row.slug}`);
+  assert.equal(row.nearest_token_peers.length, Math.min(3, radar.already_live.length), `peer set is complete for ${row.slug}`);
+  assert.ok(row.nearest_token_peers.every(peer => typeof peer.outcome === 'string' && peer.outcome.includes('Token recorded')), `peer outcomes are present for ${row.slug}`);
+  assert.match(elements['modal-body'].innerHTML, /Why this rank/, `rank explanation is shown for ${row.slug}`);
+  assert.match(elements['modal-body'].innerHTML, /Nearest TVL peers/, `token peers are shown for ${row.slug}`);
 }
 
 elements['recompute-check'].dispatch('click');

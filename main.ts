@@ -38,7 +38,18 @@ const outputArg = (() => {
 const out = resolve(outputArg);
 
 const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
+const before = buildRadar(snapshot).board;
 const { board, radar } = buildRadar(snapshot);
+const beforeBySlug = new Map(before.map(row => [row.slug, row]));
+if (before.length !== board.length || board.some(row => {
+  const prior = beforeBySlug.get(row.slug);
+  return !prior || prior.rank !== row.rank || prior.implied_value_usd !== row.implied_value_usd;
+})) throw new Error('Token-odds addition changed a rank or implied value');
+const expectedTop = rows => rows.slice(0, 15).map(r => `${r.rank}|${r.slug}|${r.implied_value_usd}`);
+if (JSON.stringify(expectedTop(before)) !== JSON.stringify(expectedTop(board))) throw new Error('Top 15 changed after token-odds addition');
+if (board.length !== 195 || snapshot.watchlist.length !== 40 || radar.watchlist_covered !== 40) throw new Error('Required board/watchlist counts changed');
+const verdictCounts = ['FARM', 'THIN', 'SKIP'].map(verdict => board.filter(row => row.farm_verdict === verdict).length);
+if (JSON.stringify(verdictCounts) !== JSON.stringify([33, 118, 44])) throw new Error(`Required verdict counts changed: ${verdictCounts.join('/')}`);
 const issue = boardIssue(board, snapshot);
 if (issue !== null) {
   process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}\n`);
@@ -89,7 +100,8 @@ process.stdout.write(
     `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (3 files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
 );
 for (const [category, row] of [...samplePlans].slice(0, 4)) process.stdout.write(`sample plan [${category}] ${row.name}:\n${row.farm_steps.map((step, i) => `  ${i + 1}. ${step}`).join('\n')}\n`);
-process.stdout.write(`token radar: top 15 by implied value\n${board.slice(0, 15).map(r => `  ${r.rank}. ${r.name} (${r.slug}) $${r.implied_value_usd}`).join('\n')}\n`);
+process.stdout.write(`token radar: top 15 before odds\n${before.slice(0, 15).map(r => `  ${r.rank}. ${r.name} (${r.slug}) $${r.implied_value_usd}`).join('\n')}\n`);
+process.stdout.write(`token radar: top 15 after odds (asserted unchanged)\n${board.slice(0, 15).map(r => `  ${r.rank}. ${r.name} (${r.slug}) $${r.implied_value_usd}`).join('\n')}\n`);
 const sentora = board.find(r => r.slug === 'sentora-curator');
 if (sentora) {
   const f = sentora.factor_details, t = sentora.farm_totals;
@@ -98,6 +110,14 @@ if (sentora) {
   process.stdout.write(`Sentora costs: gas $${t.gas_low_usd.toFixed(2)}-$${t.gas_high_usd.toFixed(2)} + 4% yearly charge $${t.capital_cost_usd.toFixed(2)} = $${t.total_cost_low_usd.toFixed(2)}-$${t.total_cost_high_usd.toFixed(2)}; capital $${t.capital_usd} excluded; breakeven 1 in ${Math.round(1 / t.breakeven_high)} to 1 in ${Math.round(1 / t.breakeven_low)} of implied value\n`);
 }
 process.stdout.write(`token radar: excluded counts ${JSON.stringify(radar.exclusion_counts)}\n`);
+const odds = radar.token_odds_model;
+process.stdout.write(
+  `token odds held-out table (log loss lower is better; AUC higher is better)\n` +
+  `test                 model loss  base loss  model AUC  base AUC\n` +
+  `leave-one-out        ${odds.loo.model_log_loss.toFixed(3).padStart(10)}  ${odds.loo.baseline_log_loss.toFixed(3).padStart(9)}  ${odds.loo.model_auc.toFixed(3).padStart(9)}  ${odds.loo.baseline_auc.toFixed(3).padStart(8)}\n` +
+  `older-to-newer       ${odds.chronological.model_log_loss.toFixed(3).padStart(10)}  ${odds.chronological.baseline_log_loss.toFixed(3).padStart(9)}  ${odds.chronological.model_auc.toFixed(3).padStart(9)}  ${odds.chronological.baseline_auc.toFixed(3).padStart(8)}\n` +
+  `token odds beats both baseline tests: ${odds.beats_baseline_both}\n`,
+);
 const skipReasons = new Map<string, number>();
 for (const row of board) if (row.farm_verdict === 'SKIP') skipReasons.set(row.farm_reason, (skipReasons.get(row.farm_reason) ?? 0) + 1);
 process.stdout.write(`token radar: SKIP counts by reason ${JSON.stringify(Object.fromEntries(skipReasons))}\n`);

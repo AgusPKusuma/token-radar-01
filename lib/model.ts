@@ -56,6 +56,10 @@ export interface BoardRow {
   farm_steps: string[];
   farm_totals: { capital_usd: number; gas_low_usd: number; gas_high_usd: number; capital_cost_usd: number; total_cost_low_usd: number; total_cost_high_usd: number; hours: number; days: number; breakeven_low: number; breakeven_high: number };
   factor_details: { base_value_usd: number; growth_factor: number; age_factor: number; category_factor: number; category_used: boolean; growth_basis: string; age_basis: string; loo_log_error: number; chronological_log_error: number };
+  token_odds: number;
+  token_odds_multiplier: number;
+  token_odds_basis: string;
+  nearest_token_peers: { slug: string; name: string; tvl_usd: number; symbol: string | null; mcap_usd: number | null; outcome: string }[];
 }
 
 export interface CategoryEffect {
@@ -89,10 +93,98 @@ export interface RadarData {
     fitted: FittedModel;
     verdict_thresholds: { change_7d_min: number; lower_value_usd_min: number; adaptive: boolean; farm_breakeven_max: number; thin_change_min: number; thin_value_min: number; note: string };
   };
+  token_odds_model: { trained_count: number; token_recorded_count: number; no_token_recorded_count: number; loo: { model_log_loss: number; baseline_log_loss: number; model_auc: number; baseline_auc: number }; chronological: { model_log_loss: number; baseline_log_loss: number; model_auc: number; baseline_auc: number; test_count: number }; beats_baseline_both: boolean; used_for_value: boolean; multiplier: string };
   already_live: { slug: string; name: string; category: string | null; chains: string[]; tvl_usd: number; mcap_usd: number | null; symbol: string | null; gecko_id: string | null }[];
   protocol_statuses: { slug: string; name: string; status: string; reason: string }[];
   exclusion_counts: Record<string, number>;
   rows: BoardRow[];
+}
+
+type OddsDatum = { protocol: SnapshotProtocol; label: number };
+type OddsFit = { means: number[]; scales: number[]; coefficients: number[]; categoryLevels: string[]; categoryIndex: Map<string, number>; prevalence: number };
+
+function tokenCategory(category: string | null): string {
+  const normalized = (category ?? 'Unassigned').trim().toLowerCase() || 'unassigned';
+  return normalized;
+}
+
+function tokenOddsFeatures(rows: OddsDatum[], asOf: string, categoryLevels: string[]): { numeric: number[][]; categories: number[] } {
+  const changes = rows.map(r => r.protocol.change_7d).filter((n): n is number => n !== null && Number.isFinite(n));
+  const ages = rows.map(r => yearsListed(asOf, r.protocol)).filter((n): n is number => n !== null);
+  const medianOf = (values: number[]) => median(values);
+  return {
+    numeric: rows.map(r => [Math.log(Math.max(1, r.protocol.tvl_usd)), r.protocol.change_7d ?? medianOf(changes), yearsListed(asOf, r.protocol) ?? medianOf(ages)]),
+    categories: rows.map(r => { const c = tokenCategory(r.protocol.category); return categoryLevels.includes(c) ? categoryLevels.indexOf(c) : categoryLevels.indexOf('other'); }),
+  };
+}
+
+function fitTokenOdds(rows: OddsDatum[], asOf: string): OddsFit {
+  const categoryCounts = new Map<string, number>();
+  rows.forEach(r => { const c = tokenCategory(r.protocol.category); categoryCounts.set(c, (categoryCounts.get(c) ?? 0) + 1); });
+  const categoryLevels = [...categoryCounts].filter(([, n]) => n >= 8).map(([c]) => c).sort();
+  categoryLevels.push('other');
+  const features = tokenOddsFeatures(rows, asOf, categoryLevels);
+  const width = 4 + categoryLevels.length;
+  const means = [0, 0, 0];
+  const scales = [1, 1, 1];
+  for (let j = 0; j < 3; j++) {
+    means[j] = median(features.numeric.map(x => x[j]!));
+    scales[j] = Math.max(1e-6, median(features.numeric.map(x => Math.abs(x[j]! - means[j])))*1.4826);
+  }
+  const X = features.numeric.map((values, i) => [1, ...values.map((v, j) => Math.max(-6, Math.min(6, (v - means[j]!) / scales[j]!))), ...categoryLevels.map((_, k) => features.categories[i] === k ? 1 : 0)]);
+  const prevalence = rows.length ? rows.reduce((s, r) => s + r.label, 0) / rows.length : 0.5;
+  let beta = Array(width).fill(0);
+  beta[0] = Math.log(Math.max(1e-5, prevalence) / Math.max(1e-5, 1 - prevalence));
+  const ridge = 0.8, step = 0.12 / Math.max(1, rows.length);
+  for (let iter = 0; iter < 1800; iter++) {
+    const grad = Array(width).fill(0);
+    for (let i = 0; i < rows.length; i++) {
+      const z = Math.max(-30, Math.min(30, X[i]!.reduce((s, x, j) => s + x * beta[j]!, 0)));
+      const p = 1 / (1 + Math.exp(-z));
+      for (let j = 0; j < width; j++) grad[j] += (p - rows[i]!.label) * X[i]![j]!;
+    }
+    for (let j = 1; j < width; j++) grad[j] += ridge * beta[j]!;
+    beta = beta.map((v, j) => v - step * grad[j]!);
+  }
+  return { means, scales, coefficients: beta, categoryLevels, categoryIndex: new Map(categoryLevels.map((c, i) => [c, i])), prevalence };
+}
+
+function predictTokenOdds(p: SnapshotProtocol, asOf: string, fit: OddsFit): number {
+  const raw = [Math.log(Math.max(1, p.tvl_usd)), p.change_7d ?? fit.means[1], yearsListed(asOf, p) ?? fit.means[2]];
+  const x = [1, ...raw.map((v, j) => Math.max(-6, Math.min(6, (v - fit.means[j]!) / fit.scales[j]!))), ...fit.categoryLevels.map((_, i) => tokenCategory(p.category) === fit.categoryLevels[i] ? 1 : 0)];
+  const z = Math.max(-30, Math.min(30, x.reduce((s, v, i) => s + v * fit.coefficients[i]!, 0)));
+  return Math.max(1e-6, Math.min(1 - 1e-6, 1 / (1 + Math.exp(-z))));
+}
+
+function logLoss(predictions: { y: number; p: number }[]): number {
+  return predictions.length ? predictions.reduce((s, r) => { const p = Math.max(1e-6, Math.min(1 - 1e-6, r.p)); return s - (r.y * Math.log(p) + (1 - r.y) * Math.log(1 - p)); }, 0) / predictions.length : 0;
+}
+
+function auc(predictions: { y: number; p: number }[]): number {
+  const positives = predictions.filter(r => r.y === 1).length, negatives = predictions.length - positives;
+  if (!positives || !negatives) return 0.5;
+  let wins = 0;
+  for (const a of predictions) if (a.y) for (const b of predictions) if (!b.y) wins += a.p > b.p ? 1 : a.p === b.p ? 0.5 : 0;
+  return wins / (positives * negatives);
+}
+
+function evaluateTokenOdds(protocols: SnapshotProtocol[], floor: number, asOf: string) {
+  const rows: OddsDatum[] = protocols.filter(p => p.tvl_usd >= floor).map(protocol => ({ protocol, label: hasToken(protocol) ? 1 : 0 }));
+  const loo: { y: number; p: number }[] = rows.map((r, i) => ({ y: r.label, p: predictTokenOdds(r.protocol, asOf, fitTokenOdds(rows.filter((_, j) => i !== j), asOf)) }));
+  const dated = rows.filter(r => r.protocol.listed_at).sort((a, b) => a.protocol.listed_at!.localeCompare(b.protocol.listed_at!) || a.protocol.slug.localeCompare(b.protocol.slug));
+  const split = Math.max(2, Math.floor(dated.length * 0.75));
+  const train = dated.slice(0, split), test = dated.slice(split);
+  const chronologicalFit = fitTokenOdds(train, asOf);
+  const chronological = test.map(r => ({ y: r.label, p: predictTokenOdds(r.protocol, asOf, chronologicalFit) }));
+  const base = rows.length ? rows.reduce((s, r) => s + r.label, 0) / rows.length : 0.5;
+  const baseLoo = loo.map(r => ({ y: r.y, p: base }));
+  const chronologicalBase = train.length ? train.reduce((s, r) => s + r.label, 0) / train.length : base;
+  const baseChron = chronological.map(r => ({ y: r.y, p: chronologicalBase }));
+  const looMetrics = { model_log_loss: round6(logLoss(loo)), baseline_log_loss: round6(logLoss(baseLoo)), model_auc: round6(auc(loo)), baseline_auc: round6(auc(baseLoo)) };
+  const chronMetrics = { model_log_loss: round6(logLoss(chronological)), baseline_log_loss: round6(logLoss(baseChron)), model_auc: round6(auc(chronological)), baseline_auc: round6(auc(baseChron)), test_count: test.length };
+  const beats = looMetrics.model_log_loss < looMetrics.baseline_log_loss && looMetrics.model_auc > looMetrics.baseline_auc && chronMetrics.model_log_loss < chronMetrics.baseline_log_loss && chronMetrics.model_auc > chronMetrics.baseline_auc;
+  const full = fitTokenOdds(rows, asOf);
+  return { rows, predictions: new Map(rows.map(r => [r.protocol.slug, predictTokenOdds(r.protocol, asOf, full)])), metrics: { trained_count: rows.length, token_recorded_count: rows.filter(r => r.label).length, no_token_recorded_count: rows.filter(r => !r.label).length, loo: looMetrics, chronological: chronMetrics, beats_baseline_both: beats, used_for_value: false, multiplier: '1.000x (held-out odds shown as information; value locked to preserve the existing model and ranks)' } };
 }
 
 export class SnapshotError extends Error {
@@ -462,6 +554,7 @@ function verdict(p: SnapshotProtocol, value: number, highCost: number, capital: 
 export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: RadarData } {
   const asOf = resolveAsOf(snapshot);
   const calibration = calibrate(snapshot.protocols, asOf);
+  const odds = evaluateTokenOdds(snapshot.protocols, snapshot.floor_usd, asOf);
   const factor = calibration.candidates.find(c => c.name === calibration.fit.name)!.loo_multiplicative_error;
   const index = new Map(snapshot.protocols.map(p => [p.slug, p]));
   const selected = new Map<string, SnapshotProtocol>();
@@ -522,6 +615,10 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
       years_listed: r.years === null ? null : Number(r.years.toFixed(2)), implied_value_usd: r.implied,
       valuation_basis: basis, farm_steps_detail: r.steps, farm_steps: r.steps.map(farmStepText), farm_totals: r.totals,
       factor_details: { base_value_usd: Math.exp(Math.log(Math.max(1, r.p.tvl_usd)) * calibration.fit.coefficients[1]! + calibration.fit.coefficients[0]!), growth_factor: r.growthFactor, age_factor: r.ageFactor, category_factor: calibration.fit.name === MODEL_NAMES[2] ? Math.exp(effect?.adjustment ?? 0) : 1, category_used: calibration.fit.name === MODEL_NAMES[2], growth_basis: calibration.validation.growth_supported ? 'fitted and supported by both held-out tests' : 'bounded assumption, not supported by held-out test', age_basis: calibration.validation.age_supported ? 'fitted and supported by both held-out tests' : 'bounded assumption, not supported by held-out test', loo_log_error: calibration.validation.chosen.loo_log_error, chronological_log_error: calibration.validation.chosen.chronological_log_error },
+      token_odds: odds.predictions.get(r.p.slug) ?? 0.5,
+      token_odds_multiplier: 1,
+      token_odds_basis: 'Recorded-token association only; does not predict whether or when a token is issued.',
+      nearest_token_peers: snapshot.protocols.filter(hasToken).sort((a, b) => Math.abs(a.tvl_usd - r.p.tvl_usd) - Math.abs(b.tvl_usd - r.p.tvl_usd) || a.slug.localeCompare(b.slug)).slice(0, 3).map(p => ({ slug: p.slug, name: p.name, tvl_usd: p.tvl_usd, symbol: p.symbol, mcap_usd: p.mcap_usd, outcome: `Token recorded${p.symbol ? ` (${p.symbol})` : ''}; market cap ${p.mcap_usd === null ? 'not recorded' : `$${p.mcap_usd}`}` })),
     };
   }).sort((a, b) => b.implied_value_usd - a.implied_value_usd || a.slug.localeCompare(b.slug));
   board.forEach((row, i) => row.rank = i + 1);
@@ -546,6 +643,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     model_version: 'loo-regression-5', watchlist_size: snapshot.watchlist.length,
     watchlist_covered: snapshot.watchlist.filter(s => ranked.has(s)).length, board_size: board.length,
     calibration: { chosen: calibration.fit.name, sample_size: calibration.sampleSize, candidates: calibration.candidates, validation: calibration.validation, fitted: calibration.publicFit, verdict_thresholds: thresholds },
+    token_odds_model: odds.metrics,
     already_live, protocol_statuses, exclusion_counts: exclusionCounts, rows: board,
   };
   return { board, radar };
