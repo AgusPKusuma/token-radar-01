@@ -63,6 +63,9 @@ assert.ok(unavailableOdds.every(row => row.token_odds === null), 'rows below the
 assert.ok(radar.rows.filter(row => row.tvl_usd >= radar.floor_usd).every(row => Number.isFinite(row.token_odds)), 'rows at or above the floor retain fitted odds');
 assert.equal((elements['table-body']._html.match(/>n\/a<\/td>/g) || []).length, unavailableOdds.length, 'every unavailable odds row renders n/a');
 assert.ok(elements['method-lines']._html.includes('n/a = below the floor, not in the odds fit'), 'method block explains n/a once');
+assert.ok(elements['method-lines']._html.includes(`${radar.protocol_statuses.length} = ${radar.board_size} ranked + ${radar.protocol_statuses.length - radar.board_size} excluded:`), 'method block shows the ranked and excluded reconciliation first');
+const marketCapStrings = [...elements['live-body']._html.matchAll(/\$([\d,.]+)M\b/g)].map(match => Number(match[1].replace(/,/g, '')));
+assert.ok(marketCapStrings.every(value => value <= 999.9), 'market caps at or above $1B are not displayed in millions');
 
 const visibleRows = () => elements['table-body'].querySelectorAll('[data-slug]').map((row) => row.dataset.slug);
 assert.equal(visibleRows().length, radar.rows.length, 'initial render shows every ranked row');
