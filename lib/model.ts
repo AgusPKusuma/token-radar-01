@@ -195,7 +195,7 @@ export class SnapshotError extends Error {
 }
 
 const DAY_MS = 86_400_000;
-const MODEL_NAMES = ['TVL-only log-log', 'TVL + clipped change + log age', 'TVL + clipped change + log age + shrunk category residual'];
+const MODEL_NAMES = ['TVL-only log-log', 'TVL + clipped change + log age', 'TVL + change + log age + category'];
 const EXCLUDED_CATEGORIES = /^(bridge|canonical bridge|liquid staking|liquid restaking|restaked btc|cex)$/i;
 const VERSIONED = /\s(v?\d+(?:\.\d+){0,3})$/i;
 const EXCHANGE_PREFIX = /^(binance|coinbase|bybit|kraken|bitget|okx|bitfinex|gemini)(\b|\s)/i;

@@ -66,6 +66,7 @@ assert.ok(elements['method-lines']._html.includes('n/a = below the floor, not in
 assert.ok(elements['method-lines']._html.includes(`${radar.protocol_statuses.length} = ${radar.board_size} ranked + ${radar.protocol_statuses.length - radar.board_size} excluded:`), 'method block shows the ranked and excluded reconciliation first');
 const marketCapStrings = [...elements['live-body']._html.matchAll(/\$([\d,.]+)M\b/g)].map(match => Number(match[1].replace(/,/g, '')));
 assert.ok(marketCapStrings.every(value => value <= 999.9), 'market caps at or above $1B are not displayed in millions');
+console.log(`Market cap M/B assertion checked ${marketCapStrings.length} strings.`);
 
 const visibleRows = () => elements['table-body'].querySelectorAll('[data-slug]').map((row) => row.dataset.slug);
 assert.equal(visibleRows().length, radar.rows.length, 'initial render shows every ranked row');
