@@ -39,7 +39,21 @@
   const categoryPart = radar.calibration.chosen.includes('category residual') ? ' + category median residual * n/(n+5)' : '';
   const threshold = radar.calibration.verdict_thresholds;
   const transforms = radar.calibration.fitted.features.includes('change_7d_clipped') ? ' Inputs: ln(TVL USD), change_7d clipped to [-60, 120] and median-imputed per fold, and log1p(years since listed_at) median-imputed per fold.' : ' Input: ln(TVL USD).';
-  byId('formula').textContent = `Selected ${radar.calibration.chosen}. log(implied value USD) = ${intercept}${equation ? ` ${equation}` : ''}${categoryPart}.${transforms} Category residual shrinks toward zero with k=5 when used. Mean LOO errors: ${radar.calibration.candidates.map(x => `${x.name}: ${x.loo_log_error} log / ${x.loo_multiplicative_error}x`).join(' | ')}. Verdict thresholds: change >= ${threshold.change_7d_min}% (or null) and lower value >= ${usd(threshold.lower_value_usd_min)}. ${threshold.note}`;
+  const methodLines = byId('method-lines');
+  const modelLine = document.createElement('div');
+  modelLine.className = 'method-line';
+  modelLine.innerHTML = `<strong>Model</strong> log(implied value USD) = ${intercept}${equation ? ` ${equation}` : ''}${categoryPart}.${transforms} Category residual shrinks toward zero with k=5 when used.`;
+  const candidateRows = radar.calibration.candidates.map(candidate => `<tr><td>${esc(candidate.name)}${candidate.name === radar.calibration.chosen ? ' (chosen)' : ''}</td><td>${esc(candidate.loo_log_error)}</td><td>${esc(candidate.loo_multiplicative_error)}x</td></tr>`).join('');
+  const candidatesLine = document.createElement('div');
+  candidatesLine.className = 'method-line';
+  candidatesLine.innerHTML = `<strong>Candidates</strong><table class="candidate-table"><thead><tr><th>Model</th><th>LOO log error</th><th>LOO multiplicative error</th></tr></thead><tbody>${candidateRows}</tbody></table>`;
+  const verdictLine = document.createElement('div');
+  verdictLine.className = 'method-line';
+  verdictLine.innerHTML = `<strong>Verdict rule</strong> Change &gt;= ${threshold.change_7d_min}% (or null) and lower value &gt;= ${usd(threshold.lower_value_usd_min)}. ${esc(threshold.note)}`;
+  const limitsLine = document.createElement('div');
+  limitsLine.className = 'method-line';
+  limitsLine.innerHTML = '<strong>Limits</strong> Values are this entry\'s own estimates. "Records no token" means DefiLlama links no token to the protocol. No prediction of whether or when a token is issued. Range is mean LOO error band, not a confidence interval.';
+  methodLines.append(modelLine, candidatesLine, verdictLine, limitsLine);
 
   for (const [select, values] of [[categorySelect, radar.rows.map(r => r.category)], [chainSelect, radar.rows.flatMap(r => r.chains)]]) {
     [...new Set(values.filter(value => value !== null && value !== undefined && value !== ''))].sort((a, b) => a.localeCompare(b)).forEach(value => {
@@ -66,6 +80,11 @@
       return ascending ? cmp : -cmp;
     });
     body.innerHTML = rows.map(r => `<tr data-slug="${esc(r.slug)}"><td>${r.rank}</td><td><strong>${esc(r.name)}</strong><small>${esc(r.slug)} | ${esc(r.chains.slice(0, 3).join(', '))}</small></td><td>${esc(r.category || 'Unassigned')}</td><td>${usd(r.tvl_usd)}</td><td>${pct(r.change_7d)}</td><td>${years(r.years_listed)}</td><td class="value">${usd(r.implied_value_usd)}</td><td><span class="verdict ${r.farm_verdict.toLowerCase()}">${r.farm_verdict}</span></td></tr>`).join('');
+    document.querySelectorAll('[data-sort]').forEach(th => {
+      th.classList.toggle('active-sort', th.dataset.sort === sortKey);
+      th.classList.toggle('asc', th.dataset.sort === sortKey && ascending);
+      th.classList.toggle('desc', th.dataset.sort === sortKey && !ascending);
+    });
     byId('table-footer').textContent = `Showing ${rows.length} of ${radar.rows.length} records. Select a row for the estimate inputs and farm plan.`;
     body.querySelectorAll('[data-slug]').forEach(tr => tr.addEventListener('click', () => showDetail(radar.rows.find(r => r.slug === tr.dataset.slug))));
   }
@@ -93,7 +112,7 @@
     modalBody.innerHTML = `<header class="detail-head"><div><p class="kicker">${esc(r.category || 'Unassigned')}</p><h2 id="detail-title">${esc(r.name)}</h2><p>${esc(r.slug)} | ${esc(r.chains.join(', '))}</p></div><span class="verdict ${r.farm_verdict.toLowerCase()}">${r.farm_verdict}</span></header>
       <div class="detail-values"><div><span>Implied value</span><b>${usd(r.implied_value_usd)}</b></div><div><span>Mean LOO error band</span><b>${usd(lower)} - ${usd(upper)}</b></div><div><span>Range factor</span><b>${factor}x</b></div><div><span>Verdict reason</span><b>${esc(r.farm_reason)}</b></div></div>
       <p class="range-note">This range is the mean LOO error band, not a confidence interval. Gas costs are estimates, not quotes. ${esc(gasLabel)}</p>
-      <h3>Estimate inputs</h3><table class="detail-table"><thead><tr><th>Input</th><th>Value</th><th>Model use</th></tr></thead><tbody>${inputRows.map(([label, value, used]) => `<tr><td>${label}</td><td>${esc(value)}</td><td>${used ? 'Used by fitted model' : 'Shown, not used by the fitted model'}</td></tr>`).join('')}</tbody></table>
+      <h3>Estimate inputs</h3><p class="input-line">${inputRows.map(([label, value, used]) => `<span><strong>${esc(label)}:</strong> ${esc(value)} (${used ? 'used' : 'shown, not used'})</span>`).join('')}</p>
       <p class="basis">${esc(r.valuation_basis)}</p><h3>Farm plan</h3><table class="detail-table"><thead><tr><th>Action</th><th>Estimated cost</th><th>Time</th></tr></thead><tbody>${plan}<tr class="total"><td>Setup + hold</td><td>Capital and recurring gas estimates</td><td>${r.farm_steps_detail.reduce((sum, s) => sum + s.days, 0)} days</td></tr></tbody></table>`;
     modal.classList.remove('hidden');
   }

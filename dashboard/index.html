@@ -14,8 +14,7 @@
     </header>
     <section class="method" aria-labelledby="method-heading">
       <h2 id="method-heading">How this radar works</h2>
-      <p id="method-note-text">Values are this entry's own estimates, not make.fun's. "Records no token" means DefiLlama links no token to the protocol. This radar does not predict whether or when a token is issued. The range is the mean LOO error band, not a confidence interval.</p>
-      <p class="formula" id="formula"></p>
+      <div id="method-lines" class="method-lines"></div>
     </section>
     <section class="controls" aria-label="Board filters">
       <input id="search-input" type="search" placeholder="Search protocol, slug, or chain" autocomplete="off">
@@ -32,7 +31,7 @@
       <p class="table-footer" id="table-footer"></p>
     </section>
     <section class="panel live-panel">
-      <div class="section-head"><h2>Token recorded</h2><p id="live-summary"></p></div>
+      <div class="section-head"><h2>Token recorded</h2><p id="live-summary"></p><p class="exclusion-note">These protocols are excluded from the ranking.</p></div>
       <div class="table-wrap"><table><thead><tr><th>Protocol</th><th>Category</th><th>TVL</th><th>Market cap</th><th>Recorded token data</th></tr></thead><tbody id="live-body"></tbody></table></div>
     </section>
     <section class="panel audit-panel">
