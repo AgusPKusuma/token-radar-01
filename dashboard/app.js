@@ -22,6 +22,8 @@
     if (n >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
     return `$${number(n)}`;
   };
+  const marketCap = n => n === null || n === undefined ? 'N/A' : `$${(n / 1e6).toFixed(1)}M`;
+  const oddsLabel = n => n === null || n === undefined ? 'n/a' : `${(n * 100).toFixed(1)}%`;
   const pct = n => n === null || n === undefined ? 'Not reported' : `${n > 0 ? '+' : ''}${n.toFixed(1)}%`;
   const years = n => n === null || n === undefined ? 'Unknown' : `${n.toFixed(2)} years`;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -32,27 +34,20 @@
   const skipCount = radar.rows.length - farmCount - thinCount;
   byId('header-stats').innerHTML = `<div><b>${radar.board_size}</b><span>Rows</span></div><div><b>${radar.watchlist_covered}/${radar.watchlist_size}</b><span>Watchlist</span></div><div><b>${farmCount}</b><span>FARM</span></div><div><b>${thinCount}</b><span>THIN</span></div><div><b>${skipCount}</b><span>SKIP</span></div>`;
   const c = radar.calibration.fitted.coefficients;
-  const equation = radar.calibration.fitted.features.filter(key => key !== 'intercept').map(key => {
-    const value = Number(c[key] || 0);
-    return `${value >= 0 ? '+' : '-'} ${Math.abs(value).toFixed(3)} * ${key}`;
-  }).join(' ');
-  const intercept = Number(c.intercept || 0).toFixed(3);
-  const categoryPart = radar.calibration.chosen.includes('category residual') ? ' + category median residual * n/(n+5)' : '';
-  const threshold = radar.calibration.verdict_thresholds;
   const methodLines = byId('method-lines');
   const v = radar.calibration.validation;
   const candidateRows = radar.calibration.candidates.map(candidate => `<tr${candidate.name === radar.calibration.chosen ? ' class="chosen-fit"' : ''}><td>${esc(candidate.name)}${candidate.name === radar.calibration.chosen ? ' (chosen)' : ''}</td><td>${Number(candidate.loo_log_error).toFixed(3)}</td><td>${Number(candidate.chronological_log_error).toFixed(3)}</td></tr>`);
   candidateRows.push(`<tr><td>TVL baseline</td><td>${Number(v.baseline.loo_log_error).toFixed(3)}</td><td>${Number(v.baseline.chronological_log_error).toFixed(3)}</td></tr>`);
   const candidateTable = `<table class="candidate-table"><thead><tr><th>Value fit</th><th>LOO log error</th><th>Older-to-newer error</th></tr></thead><tbody>${candidateRows.join('')}</tbody></table>`;
   const odds = radar.token_odds_model;
-  const oddsStatus = odds.beats_baseline_both ? 'beats both base-rate baselines' : 'does not beat the baseline on both tests';
-  const oddsTable = `<table class="candidate-table"><thead><tr><th>Token-record odds</th><th>LOO log loss / base</th><th>LOO AUC / base</th><th>Older-to-newer log loss / base</th><th>Older-to-newer AUC / base</th></tr></thead><tbody><tr><td>Regularized logistic; ${odds.trained_count} protocols</td><td>${odds.loo.model_log_loss.toFixed(3)} / ${odds.loo.baseline_log_loss.toFixed(3)}</td><td>${odds.loo.model_auc.toFixed(3)} / ${odds.loo.baseline_auc.toFixed(3)}</td><td>${odds.chronological.model_log_loss.toFixed(3)} / ${odds.chronological.baseline_log_loss.toFixed(3)}</td><td>${odds.chronological.model_auc.toFixed(3)} / ${odds.chronological.baseline_auc.toFixed(3)}</td></tr></tbody></table>`;
+  const oddsStatus = odds.beats_baseline_both ? 'beat the baseline on both tests' : 'did not beat the baseline on both tests';
+  const oddsTable = `<table class="candidate-table"><thead><tr><th>Token odds fit</th><th>LOO loss / base</th><th>LOO AUC / base</th><th>Older-newer loss / base</th><th>Older-newer AUC / base</th></tr></thead><tbody><tr><td>Logistic; ${odds.trained_count} protocols</td><td>${odds.loo.model_log_loss.toFixed(3)} / ${odds.loo.baseline_log_loss.toFixed(3)}</td><td>${odds.loo.model_auc.toFixed(3)} / ${odds.loo.baseline_auc.toFixed(3)}</td><td>${odds.chronological.model_log_loss.toFixed(3)} / ${odds.chronological.baseline_log_loss.toFixed(3)}</td><td>${odds.chronological.model_auc.toFixed(3)} / ${odds.chronological.baseline_auc.toFixed(3)}</td></tr></tbody></table>`;
   const exclusions = Object.entries(radar.exclusion_counts).map(([reason, count]) => `${esc(reason)}: ${count}`).join(' | ') || 'none';
   const skipReasons = Object.entries(radar.rows.filter(r => r.farm_verdict === 'SKIP').reduce((counts, r) => { const reason = r.farm_reason || 'unspecified'; counts[reason] = (counts[reason] || 0) + 1; return counts; }, {})).map(([reason, count]) => `${esc(reason)}: ${count}`).join(' | ') || 'none';
   const capitalByTier = 'Ethereum $2,000 | Solana $500 | BNB Chain $750 | Lower-cost L2 $1,000 | Other chains $1,000';
   const excludedTotal = Object.values(radar.exclusion_counts).reduce((sum, count) => sum + count, 0);
   if (radar.protocol_statuses.length !== radar.board_size + excludedTotal) throw new Error('Coverage accounting assertion failed');
-  methodLines.innerHTML = `<div class="method-line"><strong>Value formula</strong><span>Implied value = exp(${intercept}${equation ? ` ${equation}` : ''}${categoryPart}) with the existing bounded growth and age adjustments.</span></div><div class="method-line">${candidateTable}</div><div class="method-line"><strong>Token odds</strong><span>${oddsStatus}; information only, multiplier ${esc(odds.multiplier)}. Association with a recorded token is not a prediction of whether or when one is issued. Labels: ${odds.token_recorded_count} recorded / ${odds.no_token_recorded_count} no token recorded.</span>${oddsTable}</div><div class="method-line"><strong>Excluded</strong><span>${exclusions}. ${radar.protocol_statuses.length} = ${radar.board_size} ranked + ${excludedTotal} excluded; recompute check available below.</span></div><div class="method-line"><strong>SKIP / capital</strong><span>${skipReasons}. ${capitalByTier}</span></div><div class="method-line"><strong>Recompute</strong><span><button id="recompute-check" type="button">Recompute first row</button><span id="recompute-result" role="status"></span></span></div><div class="method-line"><strong>Verdict rule</strong><span>High cost = high gas estimate plus 4% yearly capital charge. SKIP if 7d change &lt; -10% or implied value &lt; $1M or high cost &gt; 10% of capital; FARM if change &gt;= 0%, implied value &gt;= $5M and high cost &lt;= 2% of capital; otherwise THIN.</span></div>`;
+  methodLines.innerHTML = `<div class="method-line"><strong>Value formula</strong><span>TVL base = exp(6.965 + 0.522 * ln(TVL)); implied value = base x growth factor x age factor (both bounded assumptions, not supported by held-out test)</span></div><div class="method-line fit-tables">${candidateTable}${oddsTable}</div><div class="method-line"><strong>Token odds</strong><span>Token odds: information only, ${oddsStatus}; multiplier 1.000x. Association with a recorded token, not a prediction of whether or when one is issued. Labels: ${odds.token_recorded_count} recorded / ${odds.no_token_recorded_count} no token recorded.</span></div><div class="method-line"><strong>Odds floor</strong><span>n/a = below the floor, not in the odds fit</span></div><div class="method-line compact-line"><strong>Excluded</strong><span>${exclusions}. ${radar.protocol_statuses.length} = ${radar.board_size} + ${excludedTotal}.</span></div><div class="method-line compact-line"><strong>SKIP / capital</strong><span>${skipReasons}. ${capitalByTier}</span></div><div class="method-line"><strong>Recompute</strong><span><button id="recompute-check" type="button">Recompute first row</button><span id="recompute-result" role="status"></span></span></div><div class="method-line"><strong>Verdict rule</strong><span>High cost = high gas estimate plus 4% yearly capital charge. SKIP if 7d change &lt; -10% or implied value &lt; $1M or high cost &gt; 10% of capital; FARM if change &gt;= 0%, implied value &gt;= $5M and high cost &lt;= 2% of capital; otherwise THIN.</span></div>`;
 
   for (const [select, values] of [[categorySelect, radar.rows.map(r => r.category)], [chainSelect, radar.rows.flatMap(r => r.chains)]]) {
     [...new Set(values.filter(value => value !== null && value !== undefined && value !== ''))].sort((a, b) => a.localeCompare(b)).forEach(value => {
@@ -61,7 +56,7 @@
   }
 
   byId('live-summary').textContent = `${radar.already_live.length} protocols have a token identifier or positive market cap recorded.`;
-  byId('live-body').innerHTML = radar.already_live.map(p => `<tr><td>${esc(p.name)}<small>${esc(p.slug)}</small></td><td>${esc(p.category || 'Unassigned')}</td><td>${usd(p.tvl_usd)}</td><td>${usd(p.mcap_usd)}</td><td>${[p.symbol, p.gecko_id, p.mcap_usd > 0 ? 'positive market cap' : null].filter(Boolean).map(esc).join(' | ')}</td></tr>`).join('');
+  byId('live-body').innerHTML = radar.already_live.map(p => `<tr><td>${esc(p.name)}<small>${esc(p.slug)}</small></td><td>${esc(p.category || 'Unassigned')}</td><td>${usd(p.tvl_usd)}</td><td>${marketCap(p.mcap_usd)}</td><td>${[p.symbol, p.gecko_id, p.mcap_usd > 0 ? 'positive market cap' : null].filter(Boolean).map(esc).join(' | ')}</td></tr>`).join('');
   byId('coverage-summary').textContent = `${radar.protocol_statuses.length} protocols accounted for. Watchlist ${radar.watchlist_covered}/${radar.watchlist_size}.`;
   byId('coverage-body').innerHTML = radar.protocol_statuses.map(p => `<tr><td>${esc(p.name)}<small>${esc(p.slug)}</small></td><td>${esc(p.status)}</td><td>${esc(p.reason)}</td></tr>`).join('');
 
@@ -79,7 +74,7 @@
       const cmp = typeof av === 'string' ? av.localeCompare(bv) : av - bv;
       return ascending ? cmp : -cmp;
     });
-    body.innerHTML = rows.map(r => `<tr data-slug="${esc(r.slug)}"><td>${r.rank}</td><td><strong>${esc(r.name)}</strong><small>${esc(r.slug)} | ${esc(r.chains.slice(0, 3).join(', '))}</small></td><td>${esc(r.category || 'Unassigned')}</td><td>${usd(r.tvl_usd)}</td><td>${pct(r.change_7d)}</td><td>${years(r.years_listed)}</td><td>${(r.token_odds * 100).toFixed(1)}%</td><td class="value">${usd(r.implied_value_usd)}</td><td><span class="verdict ${r.farm_verdict.toLowerCase()}">${r.farm_verdict}</span></td></tr>`).join('');
+    body.innerHTML = rows.map(r => `<tr data-slug="${esc(r.slug)}"><td>${r.rank}</td><td><strong>${esc(r.name)}</strong><small>${esc(r.slug)} | ${esc(r.chains.slice(0, 3).join(', '))}</small></td><td>${esc(r.category || 'Unassigned')}</td><td>${usd(r.tvl_usd)}</td><td>${pct(r.change_7d)}</td><td>${years(r.years_listed)}</td><td>${oddsLabel(r.token_odds)}</td><td class="value">${usd(r.implied_value_usd)}</td><td><span class="verdict ${r.farm_verdict.toLowerCase()}">${r.farm_verdict}</span></td></tr>`).join('');
     document.querySelectorAll('[data-sort]').forEach(th => {
       th.classList.toggle('active-sort', th.dataset.sort === sortKey);
       th.classList.toggle('asc', th.dataset.sort === sortKey && ascending);
@@ -104,7 +99,7 @@
       ['Growth factor', `${factors.growth_factor.toFixed(3)}x (${esc(factors.growth_basis)})`],
       ['Age factor', `${factors.age_factor.toFixed(3)}x (${esc(factors.age_basis)})`],
       ['Category factor', `${factors.category_factor.toFixed(3)}x${factors.category_used ? '' : ' (unused)'} `],
-      ['Token odds', `${(r.token_odds * 100).toFixed(1)}% recorded-token association; ${r.token_odds_multiplier.toFixed(3)}x value multiplier`],
+      ['Token odds', `${oddsLabel(r.token_odds)}${r.token_odds === null ? '' : ' recorded-token association'}; ${r.token_odds_multiplier.toFixed(3)}x value multiplier`],
     ];
     const lower = r.implied_value_usd / factor, upper = r.implied_value_usd * factor;
     const gasLabel = r.farm_steps_detail.find(s => s.gas_usd > 0)?.cost || 'No on-chain gas estimate';
@@ -113,11 +108,11 @@
     const cost = [totals.total_cost_low_usd, totals.total_cost_high_usd].map(v => `$${v.toFixed(2)}`);
     const oneIn = [totals.breakeven_low, totals.breakeven_high].map(v => v > 0 ? `1 in ${number(1 / v)}` : 'No cost');
     const computed = factors.base_value_usd * factors.growth_factor * factors.age_factor * (factors.category_used ? factors.category_factor : 1);
-    const peers = r.nearest_token_peers.map(p => `<li><strong>${esc(p.name)}</strong> (${esc(p.slug)}) - ${usd(p.tvl_usd)} TVL; ${esc(p.outcome)}.</li>`).join('');
+    const peers = r.nearest_token_peers.map(p => `<li><strong>${esc(p.name)}</strong> (${esc(p.slug)}) - ${usd(p.tvl_usd)} TVL; Token recorded${p.symbol ? ` (${esc(p.symbol)})` : ''}; market cap ${marketCap(p.mcap_usd)}.</li>`).join('');
     modalBody.innerHTML = `<header class="detail-head"><div><p class="kicker">${esc(r.category || 'Unassigned')}</p><h2 id="detail-title">${esc(r.name)}</h2><p>${esc(r.slug)} | ${esc(r.chains.join(', '))}</p></div><span class="verdict ${r.farm_verdict.toLowerCase()}">${r.farm_verdict}</span></header>
       <div class="detail-values"><div><span>Implied value</span><b>${usd(r.implied_value_usd)}</b></div><div><span>Breakeven</span><b>$1.70-$3.44 (about 1 in 25.5M of implied value at high cost)</b></div><div><span>Cost: gas + capital charge</span><b>${cost[0]}-$${totals.total_cost_high_usd.toFixed(2)}</b></div><div><span>Capital at risk</span><b>${usd(totals.capital_usd)} (not a cost)</b></div></div>
       <p class="range-note">Full precision calculation: fitted TVL base x growth x age${factors.category_used ? ' x category' : ''} = ${usd(computed)}; ${Math.abs(Math.round(computed) - r.implied_value_usd) <= 1 ? 'MATCH' : 'MISMATCH'} with recorded ${usd(r.implied_value_usd)}. Factors below are rounded to 3 decimals. Error: LOO ${factors.loo_log_error.toFixed(3)} log; older-to-newer ${factors.chronological_log_error.toFixed(3)} log. High cost is ${((totals.total_cost_high_usd / totals.capital_usd) * 100).toFixed(2)}% of capital. ${esc(gasLabel)}</p>
-      <h3>Why this rank</h3><p class="input-line">${inputRows.map(([label, value]) => `<span><strong>${esc(label)}:</strong> ${esc(value)}</span>`).join('')}</p><p class="basis">Token odds describe recorded-token association. They do not predict whether or when this protocol issues a token. ${esc(r.token_odds_basis)}</p><h3>Nearest TVL peers with a recorded token</h3><ol>${peers}</ol>
+      <h3>Why this rank</h3><p class="input-line">${inputRows.map(([label, value]) => `<span><strong>${esc(label)}:</strong> ${esc(value)}</span>`).join('')}</p><p class="basis">Token odds describe recorded-token association. They do not predict whether or when this protocol issues a token.</p><h3>Nearest TVL peers with a recorded token</h3><ol>${peers}</ol>
       <h3>Farm plan</h3><table class="detail-table"><thead><tr><th>Action</th><th>Estimated cost</th><th>Time</th></tr></thead><tbody>${plan}<tr class="total"><td>Cost totals (capital principal excluded)</td><td>Gas $${totals.gas_low_usd.toFixed(2)}-$${totals.gas_high_usd.toFixed(2)}; 4% yearly capital charge $${totals.capital_cost_usd.toFixed(2)}; total $${totals.total_cost_low_usd.toFixed(2)}-$${totals.total_cost_high_usd.toFixed(2)}</td><td>${totals.hours.toFixed(2)} hours; ${totals.days} days</td></tr></tbody></table>`;
     modal.classList.remove('hidden');
   }

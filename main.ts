@@ -99,6 +99,8 @@ process.stdout.write(
   `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored; FARM ${farmCount}, THIN ${thinCount}, SKIP ${skipCount}\n` +
     `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (3 files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
 );
+const oddsUnavailableCount = board.filter(row => row.token_odds === null).length;
+process.stdout.write(`token radar: ${oddsUnavailableCount} rows show n/a for token odds (below the floor, not in the odds fit)\n`);
 for (const [category, row] of [...samplePlans].slice(0, 4)) process.stdout.write(`sample plan [${category}] ${row.name}:\n${row.farm_steps.map((step, i) => `  ${i + 1}. ${step}`).join('\n')}\n`);
 process.stdout.write(`token radar: top 15 before odds\n${before.slice(0, 15).map(r => `  ${r.rank}. ${r.name} (${r.slug}) $${r.implied_value_usd}`).join('\n')}\n`);
 process.stdout.write(`token radar: top 15 after odds (asserted unchanged)\n${board.slice(0, 15).map(r => `  ${r.rank}. ${r.name} (${r.slug}) $${r.implied_value_usd}`).join('\n')}\n`);

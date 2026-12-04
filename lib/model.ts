@@ -56,7 +56,7 @@ export interface BoardRow {
   farm_steps: string[];
   farm_totals: { capital_usd: number; gas_low_usd: number; gas_high_usd: number; capital_cost_usd: number; total_cost_low_usd: number; total_cost_high_usd: number; hours: number; days: number; breakeven_low: number; breakeven_high: number };
   factor_details: { base_value_usd: number; growth_factor: number; age_factor: number; category_factor: number; category_used: boolean; growth_basis: string; age_basis: string; loo_log_error: number; chronological_log_error: number };
-  token_odds: number;
+  token_odds: number | null;
   token_odds_multiplier: number;
   token_odds_basis: string;
   nearest_token_peers: { slug: string; name: string; tvl_usd: number; symbol: string | null; mcap_usd: number | null; outcome: string }[];
@@ -615,7 +615,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
       years_listed: r.years === null ? null : Number(r.years.toFixed(2)), implied_value_usd: r.implied,
       valuation_basis: basis, farm_steps_detail: r.steps, farm_steps: r.steps.map(farmStepText), farm_totals: r.totals,
       factor_details: { base_value_usd: Math.exp(Math.log(Math.max(1, r.p.tvl_usd)) * calibration.fit.coefficients[1]! + calibration.fit.coefficients[0]!), growth_factor: r.growthFactor, age_factor: r.ageFactor, category_factor: calibration.fit.name === MODEL_NAMES[2] ? Math.exp(effect?.adjustment ?? 0) : 1, category_used: calibration.fit.name === MODEL_NAMES[2], growth_basis: calibration.validation.growth_supported ? 'fitted and supported by both held-out tests' : 'bounded assumption, not supported by held-out test', age_basis: calibration.validation.age_supported ? 'fitted and supported by both held-out tests' : 'bounded assumption, not supported by held-out test', loo_log_error: calibration.validation.chosen.loo_log_error, chronological_log_error: calibration.validation.chosen.chronological_log_error },
-      token_odds: odds.predictions.get(r.p.slug) ?? 0.5,
+      token_odds: odds.predictions.get(r.p.slug) ?? null,
       token_odds_multiplier: 1,
       token_odds_basis: 'Recorded-token association only; does not predict whether or when a token is issued.',
       nearest_token_peers: snapshot.protocols.filter(hasToken).sort((a, b) => Math.abs(a.tvl_usd - r.p.tvl_usd) - Math.abs(b.tvl_usd - r.p.tvl_usd) || a.slug.localeCompare(b.slug)).slice(0, 3).map(p => ({ slug: p.slug, name: p.name, tvl_usd: p.tvl_usd, symbol: p.symbol, mcap_usd: p.mcap_usd, outcome: `Token recorded${p.symbol ? ` (${p.symbol})` : ''}; market cap ${p.mcap_usd === null ? 'not recorded' : `$${p.mcap_usd}`}` })),

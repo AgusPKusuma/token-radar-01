@@ -39,11 +39,13 @@ class Element {
 
 const ids = ['search-input', 'category-filter', 'status-filter', 'chain-filter', 'table-body', 'detail-modal', 'modal-body', 'subtitle-info', 'header-stats', 'method-lines', 'live-summary', 'live-body', 'coverage-summary', 'coverage-body', 'table-footer', 'modal-close', 'recompute-check', 'recompute-result'];
 const elements = Object.fromEntries(ids.map((id) => [id, new Element(id)]));
+const oddsSortHeader = new Element();
+oddsSortHeader.dataset.sort = 'token_odds';
 const document = {
   getElementById: (id) => elements[id] || (elements[id] = new Element(id)),
   createElement: () => new Element(),
   querySelector: () => ({ classList: { toggle() {} } }),
-  querySelectorAll: () => [],
+  querySelectorAll: (selector) => selector === '[data-sort]' ? [oddsSortHeader] : [],
   addEventListener() {},
 };
 const context = vm.createContext({ window: {}, document, console, Math, Number, String, Object, Map, Set });
@@ -55,9 +57,20 @@ assert.equal(radar.token_odds_model.trained_count, radar.token_odds_model.token_
 assert.ok(Number.isFinite(radar.token_odds_model.loo.model_log_loss) && Number.isFinite(radar.token_odds_model.chronological.model_auc), 'odds holdout metrics are finite');
 assert.equal(radar.token_odds_model.used_for_value, false, 'odds do not perturb the preserved value model');
 assert.ok(radar.token_odds_model.multiplier.includes('1.000x'), 'odds multiplier is explicit');
+const unavailableOdds = radar.rows.filter(row => row.tvl_usd < radar.floor_usd);
+assert.ok(unavailableOdds.length > 0, 'board includes rows below the odds fit floor');
+assert.ok(unavailableOdds.every(row => row.token_odds === null), 'rows below the floor have unavailable odds, never a placeholder');
+assert.ok(radar.rows.filter(row => row.tvl_usd >= radar.floor_usd).every(row => Number.isFinite(row.token_odds)), 'rows at or above the floor retain fitted odds');
+assert.equal((elements['table-body']._html.match(/>n\/a<\/td>/g) || []).length, unavailableOdds.length, 'every unavailable odds row renders n/a');
+assert.ok(elements['method-lines']._html.includes('n/a = below the floor, not in the odds fit'), 'method block explains n/a once');
 
 const visibleRows = () => elements['table-body'].querySelectorAll('[data-slug]').map((row) => row.dataset.slug);
 assert.equal(visibleRows().length, radar.rows.length, 'initial render shows every ranked row');
+const unavailableSlugs = new Set(unavailableOdds.map(row => row.slug));
+oddsSortHeader.dispatch('click');
+assert.ok(visibleRows().slice(-unavailableOdds.length).every(slug => unavailableSlugs.has(slug)), 'n/a odds sort last ascending');
+oddsSortHeader.dispatch('click');
+assert.ok(visibleRows().slice(-unavailableOdds.length).every(slug => unavailableSlugs.has(slug)), 'n/a odds sort last descending');
 for (const row of radar.rows) {
   const element = elements['table-body'].querySelectorAll('[data-slug]').find((item) => item.dataset.slug === row.slug);
   assert.ok(element, `ranked row ${row.slug} exists in the rendered table`);
@@ -65,7 +78,7 @@ for (const row of radar.rows) {
   assert.ok(elements['modal-body'].innerHTML.includes(row.name), `detail opens for ${row.slug}`);
   assert.ok(elements['modal-body'].innerHTML.includes('MATCH'), `detail calculation matches for ${row.slug}`);
   assert.ok(!elements['modal-body'].innerHTML.includes('MISMATCH'), `detail has no mismatch for ${row.slug}`);
-  assert.ok(Number.isFinite(row.token_odds) && row.token_odds >= 0 && row.token_odds <= 1, `token odds exist for ${row.slug}`);
+  assert.ok(row.token_odds === null ? row.tvl_usd < radar.floor_usd : Number.isFinite(row.token_odds) && row.token_odds >= 0 && row.token_odds <= 1, `token odds are fitted or marked n/a for ${row.slug}`);
   assert.equal(row.token_odds_multiplier, 1, `value multiplier preserves the existing value for ${row.slug}`);
   assert.equal(row.nearest_token_peers.length, Math.min(3, radar.already_live.length), `peer set is complete for ${row.slug}`);
   assert.ok(row.nearest_token_peers.every(peer => typeof peer.outcome === 'string' && peer.outcome.includes('Token recorded')), `peer outcomes are present for ${row.slug}`);
@@ -98,4 +111,4 @@ for (const row of radar.rows) {
 }
 elements['search-input'].value = '';
 elements['search-input'].dispatch('input');
-console.log(`Smoke PASS: ${radar.rows.length} detail views, recompute, and all search/category/status/chain filter values.`);
+console.log(`Smoke PASS: ${radar.rows.length} detail views, ${unavailableOdds.length} n/a odds rows, recompute, and all search/category/status/chain filter values.`);
