@@ -28,8 +28,9 @@
 
   byId('subtitle-info').textContent = `${radar.source} | Snapshot date ${radar.as_of} | ${radar.model_version}`;
   const farmCount = radar.rows.filter(r => r.farm_verdict === 'FARM').length;
-  const skipCount = radar.rows.length - farmCount;
-  byId('header-stats').innerHTML = `<div><b>${radar.board_size}</b><span>Rows</span></div><div><b>${radar.watchlist_covered}/${radar.watchlist_size}</b><span>Watchlist</span></div><div><b>${farmCount}</b><span>FARM</span></div><div><b>${skipCount}</b><span>SKIP</span></div>`;
+  const thinCount = radar.rows.filter(r => r.farm_verdict === 'THIN').length;
+  const skipCount = radar.rows.length - farmCount - thinCount;
+  byId('header-stats').innerHTML = `<div><b>${radar.board_size}</b><span>Rows</span></div><div><b>${radar.watchlist_covered}/${radar.watchlist_size}</b><span>Watchlist</span></div><div><b>${farmCount}</b><span>FARM</span></div><div><b>${thinCount}</b><span>THIN</span></div><div><b>${skipCount}</b><span>SKIP</span></div>`;
   const c = radar.calibration.fitted.coefficients;
   const equation = radar.calibration.fitted.features.filter(key => key !== 'intercept').map(key => {
     const value = Number(c[key] || 0);
@@ -42,17 +43,19 @@
   const methodLines = byId('method-lines');
   const modelLine = document.createElement('div');
   modelLine.className = 'method-line';
-  modelLine.innerHTML = `<strong>Model</strong> log(implied value USD) = ${intercept}${equation ? ` ${equation}` : ''}${categoryPart}.${transforms} Category residual shrinks toward zero with k=5 when used.`;
+  const fallbackTerms = ` Unsupported growth uses exp(clamp(0.08*tanh(change/40), -0.08, 0.08)); unsupported age uses exp(clamp(0.06*tanh(log1p(years)-median), -0.06, 0.06)).`;
+  modelLine.innerHTML = `<strong>Formula</strong> implied USD = exp(${intercept}${equation ? ` ${equation}` : ''}${categoryPart})${fallbackTerms}${transforms} Category residual shrinks toward zero with k=5 when used.`;
   const candidateRows = radar.calibration.candidates.map(candidate => `<tr><td>${esc(candidate.name)}${candidate.name === radar.calibration.chosen ? ' (chosen)' : ''}</td><td>${esc(candidate.loo_log_error)}</td><td>${esc(candidate.loo_multiplicative_error)}x</td></tr>`).join('');
   const candidatesLine = document.createElement('div');
   candidatesLine.className = 'method-line';
-  candidatesLine.innerHTML = `<strong>Candidates</strong><table class="candidate-table"><thead><tr><th>Model</th><th>LOO log error</th><th>LOO multiplicative error</th></tr></thead><tbody>${candidateRows}</tbody></table>`;
+  const v = radar.calibration.validation;
+  candidatesLine.innerHTML = `<strong>Held-out errors</strong><div>Flat TVL multiple baseline: LOO ${v.baseline.loo_log_error} log / ${Math.exp(v.baseline.loo_log_error).toFixed(3)}x; older-to-newer ${v.baseline.chronological_log_error} log. Chosen ${esc(radar.calibration.chosen)}: LOO ${v.chosen.loo_log_error} log / ${Math.exp(v.chosen.loo_log_error).toFixed(3)}x; older-to-newer ${v.chosen.chronological_log_error} log (${v.chronological_test_count} newer tests).</div><table class="candidate-table"><thead><tr><th>Fit</th><th>LOO log error</th><th>LOO multiple</th></tr></thead><tbody>${candidateRows}</tbody></table>`;
   const verdictLine = document.createElement('div');
   verdictLine.className = 'method-line';
-  verdictLine.innerHTML = `<strong>Verdict rule</strong> Change &gt;= ${threshold.change_7d_min}% (or null) and lower value &gt;= ${usd(threshold.lower_value_usd_min)}. ${esc(threshold.note)}`;
+  verdictLine.innerHTML = `<strong>Verdict rule</strong> FARM: change >= 0%, lower value >= ${usd(threshold.lower_value_usd_min)}, breakeven <= 1%; THIN: change >= -10%, lower value >= $1M; else SKIP. ${esc(threshold.note)}`;
   const limitsLine = document.createElement('div');
   limitsLine.className = 'method-line';
-  limitsLine.innerHTML = '<strong>Limits</strong> Values are this entry\'s own estimates. "Records no token" means DefiLlama links no token to the protocol. No prediction of whether or when a token is issued. Range is mean LOO error band, not a confidence interval.';
+  limitsLine.innerHTML = `<strong>Excluded</strong> ${Object.entries(radar.exclusion_counts).map(([reason, count]) => `${esc(reason)}: ${count}`).join(' | ') || '0 below-floor exclusions'}; watchlist entries always retained. <strong>Limits</strong> Implied value is this entry's estimate. "Records no token" means DefiLlama links no token. No token launch prediction.`;
   methodLines.append(modelLine, candidatesLine, verdictLine, limitsLine);
 
   for (const [select, values] of [[categorySelect, radar.rows.map(r => r.category)], [chainSelect, radar.rows.flatMap(r => r.chains)]]) {
@@ -109,11 +112,13 @@
     const lower = r.implied_value_usd / factor, upper = r.implied_value_usd * factor;
     const gasLabel = r.farm_steps_detail.find(s => s.gas_usd > 0)?.cost || 'No on-chain gas estimate';
     const plan = r.farm_steps_detail.map((s, i) => `<tr><td>${i + 1}. ${esc(s.text)}</td><td>${esc(s.cost)}</td><td>${esc(s.time)}</td></tr>`).join('');
+    const totals = r.farm_totals;
+    const factors = r.factor_details;
     modalBody.innerHTML = `<header class="detail-head"><div><p class="kicker">${esc(r.category || 'Unassigned')}</p><h2 id="detail-title">${esc(r.name)}</h2><p>${esc(r.slug)} | ${esc(r.chains.join(', '))}</p></div><span class="verdict ${r.farm_verdict.toLowerCase()}">${r.farm_verdict}</span></header>
-      <div class="detail-values"><div><span>Implied value</span><b>${usd(r.implied_value_usd)}</b></div><div><span>Mean LOO error band</span><b>${usd(lower)} - ${usd(upper)}</b></div><div><span>Range factor</span><b>${factor}x</b></div><div><span>Verdict reason</span><b>${esc(r.farm_reason)}</b></div></div>
-      <p class="range-note">This range is the mean LOO error band, not a confidence interval. Gas costs are estimates, not quotes. ${esc(gasLabel)}</p>
+      <div class="detail-values"><div><span>Implied value</span><b>${usd(r.implied_value_usd)}</b></div><div><span>Breakeven share</span><b>${(totals.breakeven_low * 100).toFixed(3)}% - ${(totals.breakeven_high * 100).toFixed(3)}%</b></div><div><span>Total cost range</span><b>${usd(totals.total_cost_low_usd)} - ${usd(totals.total_cost_high_usd)}</b></div><div><span>Capital at risk / gas</span><b>${usd(totals.capital_usd)} / ${usd(totals.gas_low_usd)} - ${usd(totals.gas_high_usd)}</b></div></div>
+      <p class="range-note">Formula factors: TVL ${factors.tvl_factor}x; growth ${factors.growth_factor}x (${esc(factors.growth_basis)}); age ${factors.age_factor}x (${esc(factors.age_basis)}); category ${factors.category_factor}x. Errors: LOO ${factors.loo_log_error} log, older-to-newer ${factors.chronological_log_error} log. 4% yearly capital cost is an assumption. ${esc(gasLabel)}. ${esc(r.farm_reason)}</p>
       <h3>Estimate inputs</h3><p class="input-line">${inputRows.map(([label, value, used]) => `<span><strong>${esc(label)}:</strong> ${esc(value)} (${used ? 'used' : 'shown, not used'})</span>`).join('')}</p>
-      <p class="basis">${esc(r.valuation_basis)}</p><h3>Farm plan</h3><table class="detail-table"><thead><tr><th>Action</th><th>Estimated cost</th><th>Time</th></tr></thead><tbody>${plan}<tr class="total"><td>Setup + hold</td><td>Capital and recurring gas estimates</td><td>${r.farm_steps_detail.reduce((sum, s) => sum + s.days, 0)} days</td></tr></tbody></table>`;
+      <p class="basis">${esc(r.valuation_basis)}</p><h3>Farm plan</h3><table class="detail-table"><thead><tr><th>Action</th><th>Estimated cost</th><th>Time</th></tr></thead><tbody>${plan}<tr class="total"><td>Totals (capital at risk plus gas and 4% annual capital cost assumption)</td><td>Capital ${usd(totals.capital_usd)}; gas ${usd(totals.gas_low_usd)}-${usd(totals.gas_high_usd)}; annual capital charge ${usd(totals.capital_cost_usd)}; total ${usd(totals.total_cost_low_usd)}-${usd(totals.total_cost_high_usd)}</td><td>${totals.hours.toFixed(2)} hours; ${totals.days} days</td></tr></tbody></table>`;
     modal.classList.remove('hidden');
   }
 
@@ -127,6 +132,12 @@
     render();
   }));
   byId('modal-close').addEventListener('click', () => modal.classList.add('hidden'));
+  byId('recompute-check').addEventListener('click', () => {
+    const r = radar.rows[0];
+    const f = r.factor_details;
+    const check = Math.round(f.intercept_factor * f.tvl_factor * f.growth_factor * f.age_factor * f.category_factor);
+    byId('recompute-result').textContent = ` ${usd(check)} computed vs ${usd(r.implied_value_usd)} recorded: ${Math.abs(check-r.implied_value_usd) <= Math.max(1,r.implied_value_usd*0.00001) ? 'PASS' : 'CHECK'}`;
+  });
   modal.addEventListener('click', event => { if (event.target === modal) modal.classList.add('hidden'); });
   document.addEventListener('keydown', event => { if (event.key === 'Escape') modal.classList.add('hidden'); });
   render();
