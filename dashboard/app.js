@@ -39,24 +39,13 @@
   const intercept = Number(c.intercept || 0).toFixed(6);
   const categoryPart = radar.calibration.chosen.includes('category residual') ? ' + category median residual * n/(n+5)' : '';
   const threshold = radar.calibration.verdict_thresholds;
-  const transforms = radar.calibration.fitted.features.includes('change_7d_clipped') ? ' Inputs: ln(TVL USD), change_7d clipped to [-60, 120] and median-imputed per fold, and log1p(years since listed_at) median-imputed per fold.' : ' Input: ln(TVL USD).';
   const methodLines = byId('method-lines');
-  const modelLine = document.createElement('div');
-  modelLine.className = 'method-line';
-  const fallbackTerms = ` Unsupported growth uses exp(clamp(0.08*tanh(change/40), -0.08, 0.08)); unsupported age uses exp(clamp(0.06*tanh(log1p(years)-median), -0.06, 0.06)).`;
-  modelLine.innerHTML = `<strong>Formula</strong> implied USD = exp(${intercept}${equation ? ` ${equation}` : ''}${categoryPart})${fallbackTerms}${transforms} Category residual shrinks toward zero with k=5 when used.`;
-  const candidateRows = radar.calibration.candidates.map(candidate => `<tr><td>${esc(candidate.name)}${candidate.name === radar.calibration.chosen ? ' (chosen)' : ''}</td><td>${esc(candidate.loo_log_error)}</td><td>${esc(candidate.loo_multiplicative_error)}x</td></tr>`).join('');
-  const candidatesLine = document.createElement('div');
-  candidatesLine.className = 'method-line';
   const v = radar.calibration.validation;
-  candidatesLine.innerHTML = `<strong>Held-out errors</strong><div>Flat TVL multiple baseline: LOO ${v.baseline.loo_log_error} log / ${Math.exp(v.baseline.loo_log_error).toFixed(3)}x; older-to-newer ${v.baseline.chronological_log_error} log. Chosen ${esc(radar.calibration.chosen)}: LOO ${v.chosen.loo_log_error} log / ${Math.exp(v.chosen.loo_log_error).toFixed(3)}x; older-to-newer ${v.chosen.chronological_log_error} log (${v.chronological_test_count} newer tests).</div><table class="candidate-table"><thead><tr><th>Fit</th><th>LOO log error</th><th>LOO multiple</th></tr></thead><tbody>${candidateRows}</tbody></table>`;
-  const verdictLine = document.createElement('div');
-  verdictLine.className = 'method-line';
-  verdictLine.innerHTML = `<strong>Verdict rule</strong> FARM: change >= 0%, lower value >= ${usd(threshold.lower_value_usd_min)}, breakeven <= 1%; THIN: change >= -10%, lower value >= $1M; else SKIP. ${esc(threshold.note)}`;
-  const limitsLine = document.createElement('div');
-  limitsLine.className = 'method-line';
-  limitsLine.innerHTML = `<strong>Excluded</strong> ${Object.entries(radar.exclusion_counts).map(([reason, count]) => `${esc(reason)}: ${count}`).join(' | ') || '0 below-floor exclusions'}; watchlist entries always retained. <strong>Limits</strong> Implied value is this entry's estimate. "Records no token" means DefiLlama links no token. No token launch prediction.`;
-  methodLines.append(modelLine, candidatesLine, verdictLine, limitsLine);
+  const candidateRows = radar.calibration.candidates.map(candidate => `<tr${candidate.name === radar.calibration.chosen ? ' class="chosen-fit"' : ''}><td>${esc(candidate.name)}${candidate.name === radar.calibration.chosen ? ' (chosen)' : ''}</td><td>${Number(candidate.loo_log_error).toFixed(6)}</td><td>${Number(candidate.loo_multiplicative_error).toFixed(3)}x</td><td>${candidate.name === radar.calibration.chosen ? Number(v.chosen.chronological_log_error).toFixed(6) : 'Not evaluated'}</td></tr>`);
+  candidateRows.push(`<tr><td>Flat TVL multiple baseline</td><td>${Number(v.baseline.loo_log_error).toFixed(6)}</td><td>${Math.exp(v.baseline.loo_log_error).toFixed(3)}x</td><td>${Number(v.baseline.chronological_log_error).toFixed(6)}</td></tr>`);
+  const candidateTable = `<table class="candidate-table"><thead><tr><th>Fit</th><th>LOO log error</th><th>LOO multiple</th><th>Older-to-newer error</th></tr></thead><tbody>${candidateRows.join('')}</tbody></table>`;
+  const exclusions = Object.entries(radar.exclusion_counts).map(([reason, count]) => `${esc(reason)}: ${count}`).join(' | ') || '0 below-floor exclusions';
+  methodLines.innerHTML = `<div class="method-line"><strong>Fitted value</strong><span>Formula: implied USD = exp(${intercept}${equation ? ` ${equation}` : ''}${categoryPart}).</span>${candidateTable}</div><div class="method-line"><strong>Growth and age</strong><span>Bounded adjustments; assumption, not supported by held-out test.</span></div><div class="method-line"><strong>Excluded</strong><span>${exclusions}; watchlist entries always retained.</span></div><div class="method-line"><strong>Recompute check</strong><span><button id="recompute-check" type="button">Recompute first row</button><span id="recompute-result" role="status"></span></span></div><div class="method-line"><strong>Verdict rule</strong><span>FARM: change >= 0%, lower value >= ${usd(threshold.lower_value_usd_min)}, breakeven <= 1%; THIN: change >= -10%, lower value >= $1M; else SKIP. ${esc(threshold.note)}</span></div>`;
 
   for (const [select, values] of [[categorySelect, radar.rows.map(r => r.category)], [chainSelect, radar.rows.flatMap(r => r.chains)]]) {
     [...new Set(values.filter(value => value !== null && value !== undefined && value !== ''))].sort((a, b) => a.localeCompare(b)).forEach(value => {
