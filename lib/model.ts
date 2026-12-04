@@ -346,9 +346,12 @@ function gasEstimate(p: SnapshotProtocol): { cost: string; low: number; high: nu
 }
 
 function capitalFor(p: SnapshotProtocol): number {
-  if (p.tvl_usd >= 1_000_000_000) return 150;
-  if (p.tvl_usd >= 100_000_000) return 100;
-  return 50;
+  const tier = gasEstimate(p).tier;
+  if (tier === 'Ethereum mainnet') return 2_000;
+  if (tier === 'Solana estimate') return 500;
+  if (tier === 'BNB Chain estimate') return 750;
+  if (tier === 'lower-cost L2 estimate') return 1_000;
+  return 1_000;
 }
 
 function holdDays(age: number | null): number {
@@ -446,7 +449,12 @@ function chooseThresholds(_rows: { p: SnapshotProtocol; value: number }[]): Rada
 
 function verdict(p: SnapshotProtocol, value: number, highCost: number, capital: number): { text: string; reason: string } {
   const change = p.change_7d;
-  if ((change !== null && change < -10) || value < 1_000_000 || highCost > capital * 0.10) return { text: 'SKIP', reason: 'SKIP if 7d change < -10%, implied value < $1M, or high cost > 10% of capital.' };
+  const skipReasons = [
+    change !== null && change < -10 ? '7d change below -10%' : null,
+    value < 1_000_000 ? 'implied value below $1M' : null,
+    highCost > capital * 0.10 ? 'high cost above 10% of capital' : null,
+  ].filter((reason): reason is string => reason !== null);
+  if (skipReasons.length) return { text: 'SKIP', reason: `SKIP: ${skipReasons.join('; ')}.` };
   if (change !== null && change >= 0 && value >= 5_000_000 && highCost <= capital * 0.02) return { text: 'FARM', reason: 'FARM if change >= 0%, implied value >= $5M, and high cost <= 2% of capital.' };
   return { text: 'THIN', reason: 'THIN otherwise.' };
 }

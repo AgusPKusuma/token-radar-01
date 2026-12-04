@@ -42,12 +42,14 @@
   const methodLines = byId('method-lines');
   const v = radar.calibration.validation;
   const candidateRows = radar.calibration.candidates.map(candidate => `<tr${candidate.name === radar.calibration.chosen ? ' class="chosen-fit"' : ''}><td>${esc(candidate.name)}${candidate.name === radar.calibration.chosen ? ' (chosen)' : ''}</td><td>${Number(candidate.loo_log_error).toFixed(3)}</td><td>${Number(candidate.loo_multiplicative_error).toFixed(3)}x</td><td>${Number(candidate.chronological_log_error).toFixed(3)}</td></tr>`);
-  candidateRows.push(`<tr><td>Flat TVL multiple baseline</td><td>${Number(v.baseline.loo_log_error).toFixed(6)}</td><td>${Math.exp(v.baseline.loo_log_error).toFixed(3)}x</td><td>${Number(v.baseline.chronological_log_error).toFixed(6)}</td></tr>`);
+  candidateRows.push(`<tr><td>Flat TVL multiple baseline</td><td>${Number(v.baseline.loo_log_error).toFixed(3)}</td><td>${Math.exp(v.baseline.loo_log_error).toFixed(3)}x</td><td>${Number(v.baseline.chronological_log_error).toFixed(3)}</td></tr>`);
   const candidateTable = `<table class="candidate-table"><thead><tr><th>Fit</th><th>LOO log error</th><th>LOO multiple</th><th>Older-to-newer error</th></tr></thead><tbody>${candidateRows.join('')}</tbody></table>`;
   const exclusions = Object.entries(radar.exclusion_counts).map(([reason, count]) => `${esc(reason)}: ${count}`).join(' | ') || 'none';
+  const skipReasons = Object.entries(radar.rows.filter(r => r.farm_verdict === 'SKIP').reduce((counts, r) => { const reason = r.farm_reason || 'unspecified'; counts[reason] = (counts[reason] || 0) + 1; return counts; }, {})).map(([reason, count]) => `${esc(reason)}: ${count}`).join(' | ') || 'none';
+  const capitalTable = `<table class="candidate-table"><thead><tr><th>Ethereum</th><th>Solana</th><th>BNB Chain</th><th>Lower-cost L2</th><th>Other chains</th></tr></thead><tbody><tr><td>$2,000</td><td>$500</td><td>$750</td><td>$1,000</td><td>$1,000</td></tr></tbody></table>`;
   const excludedTotal = Object.values(radar.exclusion_counts).reduce((sum, count) => sum + count, 0);
   if (radar.protocol_statuses.length !== radar.board_size + excludedTotal) throw new Error('Coverage accounting assertion failed');
-  methodLines.innerHTML = `<div class="method-line"><strong>Fitted value</strong><span>Implied USD = exp(${intercept}${equation ? ` ${equation}` : ''}${categoryPart}); details show the equivalent TVL base times factors.</span>${candidateTable}</div><div class="method-line"><strong>Excluded</strong><span>${exclusions}. ${radar.protocol_statuses.length} = ${radar.board_size} ranked + ${excludedTotal} excluded; assertion passed.</span></div><div class="method-line"><strong>Recompute</strong><span><button id="recompute-check" type="button">Recompute first row</button><span id="recompute-result" role="status"></span></span></div><div class="method-line"><strong>Verdict rule</strong><span>SKIP if 7d change &lt; -10% or implied value &lt; $1M or high cost &gt; 10% of capital; FARM if change &gt;= 0%, implied value &gt;= $5M and high cost &lt;= 2% of capital; otherwise THIN.</span></div>`;
+  methodLines.innerHTML = `<div class="method-line"><strong>Fitted value</strong><span>Implied USD = exp(${intercept}${equation ? ` ${equation}` : ''}${categoryPart}); details show the equivalent TVL base times factors.</span>${candidateTable}</div><div class="method-line"><strong>Excluded</strong><span>${exclusions}. ${radar.protocol_statuses.length} = ${radar.board_size} ranked + ${excludedTotal} excluded; assertion passed.</span></div><div class="method-line"><strong>SKIP counts by reason</strong><span>${skipReasons}</span></div><div class="method-line"><strong>Capital assumption by gas tier</strong><span>Assumed position size; each farm plan uses this same capital amount. ${capitalTable}</span></div><div class="method-line"><strong>Recompute</strong><span><button id="recompute-check" type="button">Recompute first row</button><span id="recompute-result" role="status"></span></span></div><div class="method-line"><strong>Verdict rule</strong><span>SKIP if 7d change &lt; -10% or implied value &lt; $1M or high cost &gt; 10% of capital; FARM if change &gt;= 0%, implied value &gt;= $5M and high cost &lt;= 2% of capital; otherwise THIN.</span></div>`;
 
   for (const [select, values] of [[categorySelect, radar.rows.map(r => r.category)], [chainSelect, radar.rows.flatMap(r => r.chains)]]) {
     [...new Set(values.filter(value => value !== null && value !== undefined && value !== ''))].sort((a, b) => a.localeCompare(b)).forEach(value => {
@@ -93,6 +95,7 @@
     const uses = feature => fit.features.includes(feature);
     const changeInput = r.change_7d === null ? (fit.imputation?.change_7d ?? 0) : Math.max(-60, Math.min(120, r.change_7d));
     const ageInput = r.years_listed === null ? (fit.imputation?.log_age ?? 0) : Math.log1p(r.years_listed);
+    const factors = r.factor_details;
     const inputRows = [
       ['Fitted TVL base', usd(factors.base_value_usd)],
       ['Growth factor', `${factors.growth_factor.toFixed(3)}x (${esc(factors.growth_basis)})`],
@@ -103,7 +106,6 @@
     const gasLabel = r.farm_steps_detail.find(s => s.gas_usd > 0)?.cost || 'No on-chain gas estimate';
     const plan = r.farm_steps_detail.map((s, i) => `<tr><td>${i + 1}. ${esc(s.text)}</td><td>${esc(s.cost)}</td><td>${esc(s.time)}</td></tr>`).join('');
     const totals = r.farm_totals;
-    const factors = r.factor_details;
     const cost = [totals.total_cost_low_usd, totals.total_cost_high_usd].map(v => `$${v.toFixed(2)}`);
     const oneIn = [totals.breakeven_low, totals.breakeven_high].map(v => v > 0 ? `1 in ${number(1 / v)}` : 'No cost');
     const computed = factors.base_value_usd * factors.growth_factor * factors.age_factor * (factors.category_used ? factors.category_factor : 1);

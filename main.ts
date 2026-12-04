@@ -98,3 +98,7 @@ if (sentora) {
   process.stdout.write(`Sentora costs: gas $${t.gas_low_usd.toFixed(2)}-$${t.gas_high_usd.toFixed(2)} + 4% yearly charge $${t.capital_cost_usd.toFixed(2)} = $${t.total_cost_low_usd.toFixed(2)}-$${t.total_cost_high_usd.toFixed(2)}; capital $${t.capital_usd} excluded; breakeven 1 in ${Math.round(1 / t.breakeven_high)} to 1 in ${Math.round(1 / t.breakeven_low)} of implied value\n`);
 }
 process.stdout.write(`token radar: excluded counts ${JSON.stringify(radar.exclusion_counts)}\n`);
+const skipReasons = new Map<string, number>();
+for (const row of board) if (row.farm_verdict === 'SKIP') skipReasons.set(row.farm_reason, (skipReasons.get(row.farm_reason) ?? 0) + 1);
+process.stdout.write(`token radar: SKIP counts by reason ${JSON.stringify(Object.fromEntries(skipReasons))}\n`);
+process.stdout.write('token radar: capital table (assumption): Ethereum $2,000 | Solana $500 | BNB Chain $750 | Lower-cost L2 $1,000 | Other chains $1,000\n');
