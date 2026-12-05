@@ -12,15 +12,16 @@
       <div><p class="kicker">Independent protocol research</p><h1>Token Radar</h1><p class="subline" id="subtitle-info">Reading the sealed snapshot...</p></div>
       <div class="stats" id="header-stats"></div>
     </header>
-    <section class="method" aria-labelledby="method-heading">
-      <h2 id="method-heading">How this radar works</h2>
-      <div id="method-lines" class="method-lines"></div>
-    </section>
     <section class="controls" aria-label="Board filters">
       <input id="search-input" type="search" placeholder="Search protocol, slug, or chain" autocomplete="off">
       <select id="category-filter" aria-label="Filter by category"><option value="">All categories</option></select>
       <select id="status-filter" aria-label="Filter by verdict"><option value="">All verdicts</option><option value="FARM">FARM</option><option value="THIN">THIN</option><option value="SKIP">SKIP</option></select>
       <select id="chain-filter" aria-label="Filter by chain"><option value="">All chains</option></select>
+    </section>
+    <section class="farm-now" aria-labelledby="farm-now-title">
+      <h2 id="farm-now-title">Farm now</h2>
+      <div id="farm-cards" class="farm-cards"></div>
+      <p id="farm-summary" class="farm-summary"></p>
     </section>
     <section class="panel">
       <div class="table-wrap"><table id="radar-table"><thead><tr>
@@ -38,6 +39,11 @@
       <div class="section-head"><h2>Snapshot coverage</h2><p id="coverage-summary"></p></div>
       <div class="table-wrap"><table><thead><tr><th>Protocol</th><th>Status</th><th>Reason</th></tr></thead><tbody id="coverage-body"></tbody></table></div>
     </section>
+    <details class="method">
+      <summary>Method and validation</summary>
+      <h2 id="method-heading">How this radar works</h2>
+      <div id="method-lines" class="method-lines"></div>
+    </details>
     <div id="detail-modal" class="overlay hidden"><article class="detail" role="dialog" aria-modal="true" aria-labelledby="detail-title"><button class="close" id="modal-close" aria-label="Close">Close</button><div id="modal-body"></div></article></div>
     <footer>Deterministic snapshot estimates | Farming costs are estimates, not quotes.</footer>
   </div>

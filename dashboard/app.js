@@ -24,6 +24,8 @@
   };
   const marketCap = n => n === null || n === undefined ? 'N/A' : n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : `$${(n / 1e6).toFixed(1)}M`;
   const oddsLabel = n => n === null || n === undefined ? 'n/a' : `${(n * 100).toFixed(1)}%`;
+  const cents = n => `$${n.toFixed(2)}`;
+  const costRange = (low, high) => `${cents(low)}-${cents(high)}`;
   const pct = n => n === null || n === undefined ? 'Not reported' : `${n > 0 ? '+' : ''}${n.toFixed(1)}%`;
   const years = n => n === null || n === undefined ? 'Unknown' : `${n.toFixed(2)} years`;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -48,7 +50,18 @@
   const capitalByTier = 'Ethereum $2,000 | Solana $500 | BNB Chain $750 | Lower-cost L2 $1,000 | Other chains $1,000';
   const excludedTotal = Object.values(radar.exclusion_counts).reduce((sum, count) => sum + count, 0);
   if (radar.protocol_statuses.length !== radar.board_size + excludedTotal) throw new Error('Coverage accounting assertion failed');
-  methodLines.innerHTML = `<div class="method-line"><strong>Value formula</strong><span>TVL base = exp(6.965 + 0.522 * ln(TVL)); implied value = base x growth factor x age factor (both bounded assumptions, not supported by held-out test)</span></div><div class="method-line fit-tables">${candidateTable}${oddsTable}</div><div class="method-line"><strong>Token odds</strong><span>Token odds: information only, ${oddsStatus}; multiplier 1.000x. Association with a recorded token, not a prediction of whether or when one is issued. Labels: ${odds.token_recorded_count} recorded / ${odds.no_token_recorded_count} no token recorded.</span></div><div class="method-line"><strong>Odds floor</strong><span>n/a = below the floor, not in the odds fit</span></div><div class="method-line compact-line"><strong>Excluded</strong><span>${radar.protocol_statuses.length} = ${radar.board_size} ranked + ${excludedTotal} excluded: ${exclusions}.</span></div><div class="method-line compact-line"><strong>SKIP / capital</strong><span>${skipReasons}. ${capitalByTier}</span></div><div class="method-line"><strong>Recompute</strong><span><button id="recompute-check" type="button">Recompute first row</button><span id="recompute-result" role="status"></span></span></div><div class="method-line"><strong>Verdict rule</strong><span>High cost = high gas estimate + 4% yearly capital charge. SKIP if 7d change &lt; -10% or implied value &lt; $1M or high cost &gt; 10% of capital; FARM if change &gt;= 0%, implied value &gt;= $5M and high cost &lt;= 2% of capital; else THIN.</span></div>`;
+  methodLines.innerHTML = `<div class="method-line"><strong>Value formula</strong><span>TVL base = exp(6.965 + 0.522 * ln(TVL)); implied value = base x growth factor x age factor. Growth and age factors are bounded assumptions and not supported by held-out test.</span></div><div class="method-line fit-tables">${candidateTable}${oddsTable}</div><div class="method-line"><strong>Token odds</strong><span>Token odds: information only, ${oddsStatus}; multiplier 1.000x. Association with a recorded token, not a prediction of whether or when one is issued. Labels: ${odds.token_recorded_count} recorded / ${odds.no_token_recorded_count} no token recorded.</span></div><div class="method-line"><strong>Odds floor</strong><span>n/a = below the floor, not in the odds fit</span></div><div class="method-line compact-line"><strong>Excluded</strong><span>${radar.protocol_statuses.length} = ${radar.board_size} ranked + ${excludedTotal} excluded: ${exclusions}.</span></div><div class="method-line compact-line"><strong>SKIP / capital</strong><span>${skipReasons}. ${capitalByTier}</span></div><div class="method-line"><strong>Recompute</strong><span><button id="recompute-check" type="button">Recompute first row</button><span id="recompute-result" role="status"></span></span></div><div class="method-line"><strong>Verdict rule</strong><span>High cost = high gas estimate + 4% yearly capital charge. SKIP if 7d change &lt; -10% or implied value &lt; $1M or high cost &gt; 10% of capital; FARM if change &gt;= 0%, implied value &gt;= $5M and high cost &lt;= 2% of capital; else THIN.</span></div>`;
+
+  const verdictReason = r => `FARM rule: change ${pct(r.change_7d)} >= 0%; value ${usd(r.implied_value_usd)} >= $5M; cost ${((r.farm_totals.total_cost_high_usd / r.farm_totals.capital_usd) * 100).toFixed(2)}% <= 2% of capital.`;
+  const farmTop = radar.rows.filter(r => r.farm_verdict === 'FARM').sort((a, b) => b.implied_value_usd - a.implied_value_usd).slice(0, 3);
+  byId('farm-cards').innerHTML = farmTop.map(r => {
+    const t = r.farm_totals;
+    return `<button type="button" class="farm-card" data-farm-slug="${esc(r.slug)}"><span class="farm-card-head"><strong>${esc(r.name)}</strong><span class="verdict farm">FARM</span></span><span class="farm-metrics"><span>Implied value <b>${usd(r.implied_value_usd)}</b></span><span>Total cost <b>${costRange(t.total_cost_low_usd, t.total_cost_high_usd)}</b><small>Gas ${costRange(t.gas_low_usd, t.gas_high_usd)} + capital charge ${cents(t.capital_cost_usd)}</small></span><span>Breakeven <b>${costRange(t.total_cost_low_usd, t.total_cost_high_usd)} vs implied ${usd(r.implied_value_usd)}</b></span><span>Hold time <b>${t.days} days</b></span></span><span class="farm-reason">${verdictReason(r)}</span></button>`;
+  }).join('');
+  byId('farm-cards').querySelectorAll('[data-farm-slug]').forEach(card => card.addEventListener('click', () => showDetail(radar.rows.find(r => r.slug === card.dataset.farmSlug))));
+  const tokenRecordedExcluded = radar.exclusion_counts['token recorded'] || 0;
+  byId('farm-summary').innerHTML = `Value: TVL base x growth x age (growth and age are bounded assumptions). LOO log error: chosen ${Number(selectedError.loo_log_error).toFixed(3)} vs TVL baseline ${Number(v.baseline.loo_log_error).toFixed(3)}. ${radar.board_size} ranked | <button type="button" id="excluded-count">${tokenRecordedExcluded}</button> token recorded excluded.`;
+  byId('excluded-count').addEventListener('click', () => byId('live-body').closest('.live-panel').scrollIntoView({ behavior: 'smooth' }));
 
   for (const [select, values] of [[categorySelect, radar.rows.map(r => r.category)], [chainSelect, radar.rows.flatMap(r => r.chains)]]) {
     [...new Set(values.filter(value => value !== null && value !== undefined && value !== ''))].sort((a, b) => a.localeCompare(b)).forEach(value => {
@@ -62,7 +75,6 @@
   byId('coverage-body').innerHTML = radar.protocol_statuses.map(p => `<tr><td>${esc(p.name)}<small>${esc(p.slug)}</small></td><td>${esc(p.status)}</td><td>${esc(p.reason)}</td></tr>`).join('');
 
   function render() {
-    document.querySelector('.method').classList.toggle('filtered', !!(categorySelect.value || statusSelect.value));
     const q = search.value.trim().toLowerCase();
     const rows = radar.rows.filter(r => (!categorySelect.value || r.category === categorySelect.value)
       && (!statusSelect.value || r.farm_verdict === statusSelect.value)
@@ -85,6 +97,7 @@
     body.querySelectorAll('[data-slug]').forEach(tr => tr.addEventListener('click', () => showDetail(radar.rows.find(r => r.slug === tr.dataset.slug))));
   }
 
+  function basisText(t) { return String(t).replace(/,?\s*not supported by held-out test/, ''); }
   function showDetail(r) {
     if (!r) return;
     const fit = radar.calibration.fitted;
@@ -96,9 +109,9 @@
     const ageInput = r.years_listed === null ? (fit.imputation?.log_age ?? 0) : Math.log1p(r.years_listed);
     const factors = r.factor_details;
     const inputRows = [
-      ['Fitted TVL base', usd(factors.base_value_usd)],
-      ['Growth factor', `${factors.growth_factor.toFixed(3)}x (${esc(factors.growth_basis)})`],
-      ['Age factor', `${factors.age_factor.toFixed(3)}x (${esc(factors.age_basis)})`],
+      ['Fitted TVL base', usd(factors.base_value_usd), 100],
+      ['Growth factor', `${factors.growth_factor.toFixed(3)}x (${esc(basisText(factors.growth_basis))})`, Math.min(100, Math.max(0, factors.growth_factor * 50))],
+      ['Age factor', `${factors.age_factor.toFixed(3)}x (${esc(basisText(factors.age_basis))})`, Math.min(100, Math.max(0, factors.age_factor * 50))],
       ['Category factor', `${factors.category_factor.toFixed(3)}x${factors.category_used ? '' : ' (unused)'} `],
       ['Token odds', `${oddsLabel(r.token_odds)}${r.token_odds === null ? '' : ' recorded-token association'}; ${r.token_odds_multiplier.toFixed(3)}x value multiplier`],
     ];
@@ -106,14 +119,14 @@
     const gasLabel = r.farm_steps_detail.find(s => s.gas_usd > 0)?.cost || 'No on-chain gas estimate';
     const plan = r.farm_steps_detail.map((s, i) => `<tr><td>${i + 1}. ${esc(s.text)}</td><td>${esc(s.cost)}</td><td>${esc(s.time)}</td></tr>`).join('');
     const totals = r.farm_totals;
-    const cost = [totals.total_cost_low_usd, totals.total_cost_high_usd].map(v => `$${v.toFixed(2)}`);
-    const oneIn = [totals.breakeven_low, totals.breakeven_high].map(v => v > 0 ? `1 in ${number(1 / v)}` : 'No cost');
+    const cost = [totals.total_cost_low_usd, totals.total_cost_high_usd].map(cents);
+    const breakeven = costRange(totals.total_cost_low_usd, totals.total_cost_high_usd);
     const computed = factors.base_value_usd * factors.growth_factor * factors.age_factor * (factors.category_used ? factors.category_factor : 1);
     const peers = r.nearest_token_peers.map(p => `<li><strong>${esc(p.name)}</strong> (${esc(p.slug)}) - ${usd(p.tvl_usd)} TVL; Token recorded${p.symbol ? ` (${esc(p.symbol)})` : ''}; market cap ${marketCap(p.mcap_usd)}.</li>`).join('');
-    modalBody.innerHTML = `<header class="detail-head"><div><p class="kicker">${esc(r.category || 'Unassigned')}</p><h2 id="detail-title">${esc(r.name)}</h2><p>${esc(r.slug)} | ${esc(r.chains.join(', '))}</p></div><span class="verdict ${r.farm_verdict.toLowerCase()}">${r.farm_verdict}</span></header>
-      <div class="detail-values"><div><span>Implied value</span><b>${usd(r.implied_value_usd)}</b></div><div><span>Breakeven</span><b>$1.70-$3.44 (about 1 in 25.5M of implied value at high cost)</b></div><div><span>Cost: gas + capital charge</span><b>${cost[0]}-$${totals.total_cost_high_usd.toFixed(2)}</b></div><div><span>Capital at risk</span><b>${usd(totals.capital_usd)} (not a cost)</b></div></div>
+    modalBody.innerHTML = `<header class="detail-head"><div><p class="kicker">${esc(r.category || 'Unassigned')}</p><h2 id="detail-title">${esc(r.name)}</h2><p>${esc(r.slug)} | ${esc(r.chains.join(', '))}</p></div><div class="verdict-block"><span class="verdict ${r.farm_verdict.toLowerCase()}">${r.farm_verdict}</span><p class="verdict-reason">${r.farm_verdict === 'FARM' ? verdictReason(r) : `${r.farm_reason || 'THIN'}; change ${pct(r.change_7d)}, value ${usd(r.implied_value_usd)}, cost ${((totals.total_cost_high_usd / totals.capital_usd) * 100).toFixed(2)}% of capital.`}</p></div></header>
+      <div class="detail-values"><div><span>Implied value</span><b>${usd(r.implied_value_usd)}</b></div><div><span>Breakeven</span><b>${breakeven} vs implied ${usd(r.implied_value_usd)}</b></div><div><span>Cost: gas + capital charge</span><b>${cost[0]}-${cost[1]}</b></div><div><span>Capital at risk</span><b>${usd(totals.capital_usd)} (not a cost)</b></div></div>
       <p class="range-note">Full precision calculation: fitted TVL base x growth x age${factors.category_used ? ' x category' : ''} = ${usd(computed)}; ${Math.abs(Math.round(computed) - r.implied_value_usd) <= 1 ? 'MATCH' : 'MISMATCH'} with recorded ${usd(r.implied_value_usd)}. Factors below are rounded to 3 decimals. Error: LOO ${factors.loo_log_error.toFixed(3)} log; older-to-newer ${factors.chronological_log_error.toFixed(3)} log. High cost is ${((totals.total_cost_high_usd / totals.capital_usd) * 100).toFixed(2)}% of capital. ${esc(gasLabel)}</p>
-      <h3>Why this rank</h3><p class="input-line">${inputRows.map(([label, value]) => `<span><strong>${esc(label)}:</strong> ${esc(value)}</span>`).join('')}</p><p class="basis">Token odds describe recorded-token association. They do not predict whether or when this protocol issues a token.</p><h3>Nearest TVL peers with a recorded token</h3><ol>${peers}</ol>
+      <h3>Why this rank</h3><div class="factor-bars">${inputRows.slice(0, 3).map(([label, value, width]) => `<div class="factor-bar"><span>${esc(label)}: ${esc(value)}</span><span class="bar-track"><i style="width:${width}%"></i></span></div>`).join('')}</div><p class="input-line">${inputRows.slice(3).map(([label, value]) => `<span><strong>${esc(label)}:</strong> ${esc(value)}</span>`).join('')}</p><p class="basis">Token odds describe recorded-token association. They do not predict whether or when this protocol issues a token. Value factors use bounded assumption.</p><h3>Nearest TVL peers with a recorded token</h3><ol>${peers}</ol>
       <h3>Farm plan</h3><table class="detail-table"><thead><tr><th>Action</th><th>Estimated cost</th><th>Time</th></tr></thead><tbody>${plan}<tr class="total"><td>Cost totals (capital principal excluded)</td><td>Gas $${totals.gas_low_usd.toFixed(2)}-$${totals.gas_high_usd.toFixed(2)}; 4% yearly capital charge $${totals.capital_cost_usd.toFixed(2)}; total $${totals.total_cost_low_usd.toFixed(2)}-$${totals.total_cost_high_usd.toFixed(2)}</td><td>${totals.hours.toFixed(2)} hours; ${totals.days} days</td></tr></tbody></table>`;
     modal.classList.remove('hidden');
   }
