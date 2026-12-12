@@ -1,8 +1,9 @@
 'use strict';
-/* Token Radar dashboard: renders window.RADAR (written by the build as ../data.js) into the
-   ranked board, the farm-now cards, the per-protocol detail view and the coverage sections.
-   The pure helpers are exported when a module system is present so the smoke test can drive
-   the same filter and recompute logic the page uses. */
+/* Token Radar v6 dashboard: renders window.RADAR (written by the build as ../data.js).
+   First screen: the two-factor method panel (formula, walk-forward validation, universe
+   accounting, peer mcap/TVL by group) above the sortable/filterable board. Clicking a row
+   opens the detail view: both factors, recompute check, nearest token peers, farm plan.
+   Pure helpers are exported when a module system is present so smoke.js can drive them. */
 (function () {
   const R = typeof window !== 'undefined' ? window.RADAR : undefined;
 
@@ -14,22 +15,15 @@
     if (Math.abs(x) >= 1e3) return '$' + (x / 1e3).toFixed(2) + 'K';
     return '$' + x.toFixed(2);
   };
-  const fmtPeerCap = (x) => {
-    if (Math.abs(x) >= 1e9) return '$' + (x / 1e9).toFixed(2) + 'B';
-    return '$' + (x / 1e6).toFixed(1) + 'M';
-  };
+  const fmtFull = (x) => '$' + Math.round(x).toLocaleString('en-US');
   const fmtCost = (x) => '$' + x.toFixed(2);
-  const fmtRange = (low, high) => fmtCost(low) + '-$' + high.toFixed(2);
   const fmtChange = (c) => (c === null ? 'n/a' : (c >= 0 ? '+' : '') + c.toFixed(1) + '%');
-  const fmtYears = (y) => (y === null ? 'n/a' : y.toFixed(2) + ' years');
-  const fmtOdds = (o) => (o === null ? 'n/a' : (o * 100).toFixed(1) + '%');
-  const costShare = (row) => (row.farm_totals.total_cost_high_usd / row.farm_totals.capital_usd * 100).toFixed(2) + '%';
-  const ruleLine = (row) =>
-    row.farm_verdict + ' rule: change ' + fmtChange(row.change_7d) + ' >= 0%; value ' + fmtMoney(row.implied_value_usd) +
-    ' >= $5M; cost ' + costShare(row) + ' <= 2% of capital.';
+  const fmtYears = (y) => (y === null ? 'n/a' : y.toFixed(2));
+  const fmtOdds = (o) => (o === null || o === undefined ? 'n/a' : (o * 100).toFixed(1) + '%');
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
   // ---------------------------------------------------------------- board logic
-  /** The rows a filter state keeps: search matches name, slug or any chain; the rest are exact. */
+  /** Rows a filter state keeps: search matches name, slug or any chain; the rest are exact. */
   function filterRows(rows, state) {
     const query = (state.search || '').trim().toLowerCase();
     return rows.filter((row) => {
@@ -51,6 +45,7 @@
     tvl: (r) => r.tvl_usd,
     change: (r) => r.change_7d,
     years: (r) => r.years_listed,
+    value: (r) => r.value_if_launched_usd,
     odds: (r) => r.token_odds,
     implied: (r) => r.implied_value_usd,
     verdict: (r) => r.farm_verdict,
@@ -61,204 +56,254 @@
     return [...rows].sort((a, b) => {
       const va = get(a);
       const vb = get(b);
-      if (va === null && vb === null) return 0;
+      if (va === null && vb === null) return a.rank - b.rank;
       if (va === null) return 1;
       if (vb === null) return -1;
       if (va < vb) return -dir;
       if (va > vb) return dir;
-      return 0;
+      return a.rank - b.rank;
     });
   }
 
-  /** The detail view's recompute check: the rounded product of the recorded factors. */
+  /** The detail view's recompute check: round(value_if_launched x odds), the recorded implied. */
   function recompute(row) {
     const f = row.factor_details;
-    return Math.round(f.base_value_usd * f.growth_factor * f.age_factor * f.category_factor * row.token_odds_multiplier);
+    return Math.round(f.value_if_launched_usd * f.odds);
   }
 
-  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // ---------------------------------------------------------------- detail view
+  function detailHtml(row) {
+    const f = row.factor_details;
+    const t = row.farm_totals;
+    const match = recompute(row) === row.implied_value_usd;
+    const peers = row.nearest_token_peers.map((p) =>
+      '<tr><td>' + esc(p.name) + ' <span class="proto-sub">' + esc(p.symbol || '') + '</span></td>' +
+      '<td>' + esc(p.category) + '</td>' +
+      '<td class="num">' + fmtMoney(p.tvl_usd) + '</td>' +
+      '<td class="num">' + (p.mcap_usd > 0 ? fmtMoney(p.mcap_usd) : 'not reported') + '</td>' +
+      '<td class="num">' + (p.mcap_tvl_ratio === null ? 'n/a' : p.mcap_tvl_ratio.toFixed(2) + 'x') + '</td></tr>',
+    ).join('');
+    const steps = row.farm_steps_detail.map((s) =>
+      '<li>' + esc(s.text) + '<span class="step-meta">' + esc(s.cost) + ' ' + esc(s.time) + '</span></li>',
+    ).join('');
+    const kv = (k, v) => '<div><span class="k">' + k + '</span><span class="v">' + v + '</span></div>';
+    return '<div class="detail">' +
+      '<div class="detail-head"><h2>#' + row.rank + ' ' + esc(row.name) +
+      ' <span class="badge ' + row.farm_verdict + '">' + row.farm_verdict + '</span></h2>' +
+      '<p class="detail-sub">' + esc(row.slug) + ' · ' + esc(row.category) + ' (' + esc(row.group) + ' group) · ' +
+      esc(row.chains.join(', ')) + ' · listed ' + (row.listed_at || 'date not reported') + '</p></div>' +
+      '<div class="factor-strip">' +
+      '<div class="factor-box"><span class="f-label">Value if launched</span>' +
+      '<span class="f-value">' + fmtMoney(row.value_if_launched_usd) + '</span>' +
+      '<span class="f-sub">TVL ' + fmtMoney(row.tvl_usd) + ' · ' + esc(row.group) + ' factor ' + f.group_factor.toFixed(3) + 'x</span></div>' +
+      '<div class="factor-op">×</div>' +
+      '<div class="factor-box"><span class="f-label">P(token recorded)</span>' +
+      '<span class="f-value">' + fmtOdds(row.token_odds) + '</span>' +
+      '<span class="f-sub">logistic odds, multiplier ' + row.token_odds.toFixed(3) + 'x</span></div>' +
+      '<div class="factor-op">=</div>' +
+      '<div class="factor-box result"><span class="f-label">Implied value</span>' +
+      '<span class="f-value">' + fmtMoney(row.implied_value_usd) + '</span>' +
+      '<span class="f-sub">rank #' + row.rank + ' of the board</span></div></div>' +
+      '<p class="recompute">Recompute: ' + fmtFull(f.value_if_launched_usd) + ' × ' + f.odds.toFixed(6) +
+      ' = ' + fmtFull(recompute(row)) + ' — ' + (match ? 'MATCH with recorded implied value' : 'MISMATCH') + '.</p>' +
+      '<div class="detail-grid">' +
+      kv('TVL', fmtFull(row.tvl_usd)) +
+      kv('7d change', fmtChange(row.change_7d)) +
+      kv('Years listed', row.years_listed === null ? 'n/a' : row.years_listed.toFixed(2)) +
+      kv('Chains', esc(row.chains.join(', '))) +
+      kv('Farm capital at risk', fmtFull(t.capital_usd)) +
+      kv('Gas (low–high)', fmtCost(t.gas_low_usd) + '–' + fmtCost(t.gas_high_usd)) +
+      kv('Capital charge 4%/yr, ' + t.days + 'd hold', fmtCost(t.capital_cost_usd)) +
+      kv('Total cost (low–high)', fmtCost(t.total_cost_low_usd) + '–' + fmtCost(t.total_cost_high_usd)) +
+      kv('Hands-on time', t.hours.toFixed(1) + ' hours over ' + t.days + ' days') +
+      kv('Breakeven share of implied', '1 in ' + Math.round(1 / t.breakeven_high).toLocaleString('en-US') + ' (high cost)') +
+      '</div>' +
+      '<p class="section-note">' + esc(row.farm_reason) + ' ' + esc(row.valuation_basis) + '</p>' +
+      '<h3>Nearest recorded-token peers (closest TVL)</h3>' +
+      '<table class="peers"><thead><tr><th>Peer</th><th>Category</th><th>TVL</th><th>Market cap</th><th>mcap/TVL</th></tr></thead>' +
+      '<tbody>' + peers + '</tbody></table>' +
+      '<h3>Farm plan — ' + row.farm_steps_detail.length + ' steps, ' + fmtCost(t.total_cost_low_usd) + '–' +
+      fmtCost(t.total_cost_high_usd) + ' all-in, ' + t.days + ' days</h3>' +
+      '<ol class="farm-steps">' + steps + '</ol>' +
+      '</div>';
+  }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { filterRows, sortRows, recompute, detailHtml, fmtMoney, fmtChange, fmtYears, fmtOdds, ruleLine };
+    module.exports = { filterRows, sortRows, recompute, detailHtml, fmtMoney, fmtChange, fmtYears, fmtOdds };
   }
   if (typeof document === 'undefined' || !R) return;
 
   // ---------------------------------------------------------------- page wiring
   const $ = (id) => document.getElementById(id);
   const rows = R.rows;
-  const state = { search: '', category: '', status: '', chain: '', sortKey: 'rank', sortDir: 1 };
+  const params = new URLSearchParams(window.location.search);
+  const state = {
+    search: params.get('search') || '',
+    category: params.get('category') || '',
+    status: params.get('status') || '',
+    chain: params.get('chain') || '',
+    sortKey: params.get('sort') || 'rank',
+    sortDir: 1,
+  };
 
+  const verdicts = { FARM: 0, THIN: 0, SKIP: 0 };
+  for (const row of rows) verdicts[row.farm_verdict]++;
   $('source-line').textContent =
-    R.source + ' | Snapshot date ' + R.as_of + ' | ' + R.model_version;
+    'Snapshot as of ' + R.as_of + ' · floor ' + fmtMoney(R.floor_usd) + ' TVL · model ' + R.model_version +
+    ' · works offline, no network calls';
   $('stat-rows').textContent = R.board_size;
   $('stat-watchlist').textContent = R.watchlist_covered + '/' + R.watchlist_size;
-  const counts = { FARM: 0, THIN: 0, SKIP: 0 };
-  for (const row of rows) counts[row.farm_verdict]++;
-  $('stat-farm').textContent = counts.FARM;
-  $('stat-thin').textContent = counts.THIN;
-  $('stat-skip').textContent = counts.SKIP;
+  $('stat-farm').textContent = verdicts.FARM;
+  $('stat-thin').textContent = verdicts.THIN;
+  $('stat-skip').textContent = verdicts.SKIP;
 
-  const fillSelect = (el, values, allLabel) => {
-    el.innerHTML = '<option value="">' + allLabel + '</option>' +
-      values.map((v) => '<option value="' + esc(v) + '">' + esc(v) + '</option>').join('');
+  // Method panel: formula inputs, validation, universe accounting, peer ratios.
+  const vm = R.value_model;
+  const om = R.token_odds_model;
+  const v = R.validation;
+  $('formula-note').textContent =
+    'Value: log market cap on log TVL fitted on ' + vm.peer_count + ' recorded-token peers, plus a shrunk ' +
+    'category-group offset. Odds: ridge logistic P(token recorded) fitted on ' + om.universe_count +
+    ' protocols at/above the floor (base rate ' + fmtOdds(om.base_rate) + '), then applied to every board row. ' +
+    'The odds multiply the value — they are the ranking, not decoration.';
+  $('verdict-rule').textContent = 'Verdict rule (stated once, applied to every row): ' + v.verdict_rule;
+
+  const valStat = (num, label, sub) =>
+    '<div class="val-stat"><span class="val-num">' + num + '</span><span class="val-label">' + label +
+    '</span><span class="val-sub">' + sub + '</span></div>';
+  $('validation-grid').innerHTML =
+    valStat(v.odds_walk_forward_brier.toFixed(3), 'Odds Brier, walk-forward',
+      'base-rate ' + v.odds_walk_forward_base_rate_brier.toFixed(3) + ' · newest 30% by listing date') +
+    valStat(v.odds_walk_forward_auc.toFixed(3), 'Odds AUC, walk-forward',
+      'base-rate 0.500 · 5-fold AUC ' + v.odds_five_fold_auc.toFixed(3)) +
+    valStat(v.odds_five_fold_brier.toFixed(3), 'Odds Brier, 5-fold',
+      'base-rate ' + v.odds_five_fold_base_rate_brier.toFixed(3) + ' · slug-ordered folds') +
+    valStat(v.value_walk_forward_median_ratio.toFixed(2) + 'x', 'Value median pred/actual',
+      'walk-forward · log-RMSE ' + v.value_walk_forward_log_rmse.toFixed(2));
+
+  $('accounting').textContent = R.universe.accounting +
+    ' ' + R.universe.at_or_above_floor + ' protocols sit at/above the ' + fmtMoney(R.floor_usd) +
+    ' floor (' + R.universe.pre_token_at_or_above_floor + ' pre-token); the board ranks ' + R.board_size +
+    ' eligible pre-token protocols including all ' + R.watchlist_size + ' watchlist names.';
+  const offsets = {};
+  for (const g of vm.group_offsets) offsets[g.group] = g;
+  $('peer-ratio-body').innerHTML = vm.peer_mcap_tvl_ratio.by_group.map((g) =>
+    '<tr><td>' + esc(g.group) + '</td><td>' + g.n + '</td><td>' + g.p25.toFixed(2) + '</td><td>' +
+    g.median.toFixed(2) + '</td><td>' + g.p75.toFixed(2) + '</td><td>' +
+    offsets[g.group].factor.toFixed(2) + 'x</td></tr>',
+  ).join('') +
+    '<tr><td><strong>All peers</strong></td><td>' + vm.peer_mcap_tvl_ratio.overall.n + '</td><td>' +
+    vm.peer_mcap_tvl_ratio.overall.p25.toFixed(2) + '</td><td>' + vm.peer_mcap_tvl_ratio.overall.median.toFixed(2) +
+    '</td><td>' + vm.peer_mcap_tvl_ratio.overall.p75.toFixed(2) + '</td><td>—</td></tr>';
+
+  // Controls.
+  const fillSelect = (id, label, values, current) => {
+    $(id).innerHTML = '<option value="">' + label + '</option>' +
+      values.map((x) => '<option value="' + esc(x) + '"' + (x === current ? ' selected' : '') + '>' + esc(x) + '</option>').join('');
   };
-  fillSelect($('category-filter'), [...new Set(rows.map((r) => r.category))].sort(), 'All categories');
-  fillSelect($('status-filter'), ['FARM', 'THIN', 'SKIP'], 'All verdicts');
-  fillSelect($('chain-filter'), [...new Set(rows.flatMap((r) => r.chains))].sort(), 'All chains');
+  fillSelect('category-filter', 'All categories', [...new Set(rows.map((r) => r.category))].sort(), state.category);
+  fillSelect('status-filter', 'All verdicts', ['FARM', 'THIN', 'SKIP'], state.status);
+  fillSelect('chain-filter', 'All chains', [...new Set(rows.flatMap((r) => r.chains))].sort(), state.chain);
+  $('search-input').value = state.search;
 
-  const cal = R.calibration;
-  $('method-line').innerHTML =
-    'Value: TVL base x growth x age (growth and age are bounded assumptions). LOO log error: chosen ' +
-    cal.validation.chosen.loo_log_error.toFixed(3) + ' vs TVL baseline ' + cal.validation.baseline.loo_log_error.toFixed(3) +
-    '. ' + R.board_size + ' ranked | <a href="#token-recorded">' + R.already_live.length + '</a> token recorded excluded.';
-
-  function farmCard(row) {
-    const t = row.farm_totals;
-    return '<article class="farm-card" data-slug="' + esc(row.slug) + '">' +
-      '<div class="farm-card-head"><strong>' + esc(row.name) + '</strong><span class="badge ' + row.farm_verdict + '">' + row.farm_verdict + '</span></div>' +
-      '<div class="farm-grid">' +
-      '<div><span class="label">Implied value</span><span class="value">' + fmtMoney(row.implied_value_usd) + '</span></div>' +
-      '<div><span class="label">Total cost</span><span class="value">' + fmtRange(t.total_cost_low_usd, t.total_cost_high_usd) + '</span>' +
-      '<span class="sub">Gas ' + fmtRange(t.gas_low_usd, t.gas_high_usd) + ' + capital charge ' + fmtCost(t.capital_cost_usd) + '</span></div>' +
-      '<div><span class="label">Breakeven</span><span class="value">' + fmtRange(t.total_cost_low_usd, t.total_cost_high_usd) + ' vs implied ' + fmtMoney(row.implied_value_usd) + '</span></div>' +
-      '<div><span class="label">Hold time</span><span class="value">' + t.days + ' days</span></div>' +
-      '</div>' +
-      '<p class="farm-rule">' + esc(ruleLine(row)) + '</p>' +
-      '</article>';
-  }
-  $('farm-now').innerHTML = rows.filter((r) => r.farm_verdict === 'FARM').slice(0, 3).map(farmCard).join('');
-
-  function renderTable() {
+  function renderBoard() {
     const visible = sortRows(filterRows(rows, state), state.sortKey, state.sortDir);
+    $('showing').textContent = 'showing ' + visible.length + ' of ' + rows.length;
+    $('empty-note').classList.toggle('hidden', visible.length > 0);
     $('table-body').innerHTML = visible.map((row) =>
       '<tr data-slug="' + esc(row.slug) + '">' +
-      '<td>' + row.rank + '</td>' +
-      '<td><span class="proto-name">' + esc(row.name) + '</span><span class="proto-sub">' + esc(row.slug) + ' | ' +
-      esc(row.chains.slice(0, 3).join(', ')) + '</span></td>' +
+      '<td class="rank">' + row.rank + '</td>' +
+      '<td><span class="proto-name">' + esc(row.name) + '</span><span class="proto-sub">' + esc(row.slug) + '</span></td>' +
       '<td>' + esc(row.category) + '</td>' +
-      '<td>' + fmtMoney(row.tvl_usd) + '</td>' +
-      '<td>' + fmtChange(row.change_7d) + '</td>' +
-      '<td>' + fmtYears(row.years_listed) + '</td>' +
-      '<td>' + fmtOdds(row.token_odds) + '</td>' +
-      '<td class="implied">' + fmtMoney(row.implied_value_usd) + '</td>' +
-      '<td><span class="badge ' + row.farm_verdict + '">' + row.farm_verdict + '</span></td>' +
-      '</tr>').join('');
-    $('empty-note').classList.toggle('hidden', visible.length > 0);
-    document.querySelectorAll('#board-table thead th').forEach((th) => {
+      '<td class="num">' + fmtMoney(row.tvl_usd) + '</td>' +
+      '<td class="num ' + (row.change_7d === null ? '' : row.change_7d >= 0 ? 'pos' : 'neg') + '">' + fmtChange(row.change_7d) + '</td>' +
+      '<td class="num">' + fmtYears(row.years_listed) + '</td>' +
+      '<td class="num">' + fmtMoney(row.value_if_launched_usd) + '</td>' +
+      '<td class="num">' + fmtOdds(row.token_odds) +
+      '<span class="odds-bar"><i style="width:' + Math.round(row.token_odds * 100) + '%"></i></span></td>' +
+      '<td class="num implied">' + fmtMoney(row.implied_value_usd) + '</td>' +
+      '<td><span class="badge ' + row.farm_verdict + '">' + row.farm_verdict + '</span></td></tr>',
+    ).join('');
+    for (const tr of $('table-body').querySelectorAll('tr')) {
+      tr.addEventListener('click', () => openDetail(tr.getAttribute('data-slug')));
+    }
+    for (const th of document.querySelectorAll('#board-table th')) {
       const glyph = th.querySelector('.glyph');
-      if (!glyph) return;
-      glyph.textContent = th.dataset.key === state.sortKey ? (state.sortDir === 1 ? '↑' : '↓') : '↕';
-    });
+      if (glyph) glyph.textContent = th.getAttribute('data-key') === state.sortKey ? (state.sortDir === 1 ? '▲' : '▼') : '';
+    }
   }
 
-  function detailHtml(row) {
-    const t = row.farm_totals;
-    const f = row.factor_details;
-    const check = recompute(row);
-    const bar = (factor) => Math.max(0, Math.min(100, factor * 50));
-    const peers = row.nearest_token_peers.map((peer, i) =>
-      '<li><strong>' + esc(peer.name) + '</strong> (' + esc(peer.slug) + ') - ' + fmtMoney(peer.tvl_usd) + ' TVL; Token recorded (' +
-      esc(peer.symbol) + '); market cap ' + (peer.mcap_usd === null ? 'N/A' : fmtPeerCap(peer.mcap_usd)) + '.</li>').join('');
-    const steps = row.farm_steps_detail.map((s, i) =>
-      '<tr><td>' + (i + 1) + '. ' + esc(s.text) + '</td><td>' + esc(s.cost) + '</td><td>' + esc(s.time) + '</td></tr>').join('');
-    return '<p class="eyebrow">' + esc(row.category) + '</p>' +
-      '<div class="detail-head"><h3>' + esc(row.name) + '</h3>' +
-      '<div class="detail-rule"><span class="badge ' + row.farm_verdict + '">' + row.farm_verdict + '</span><br>' + esc(ruleLine(row)) + '</div></div>' +
-      '<p class="detail-sub">' + esc(row.slug) + ' | ' + esc(row.chains.join(', ')) + '</p>' +
-      '<div class="stat-row">' +
-      '<div class="stat-box"><span class="label">Implied value</span><span class="value">' + fmtMoney(row.implied_value_usd) + '</span></div>' +
-      '<div class="stat-box"><span class="label">Breakeven</span><span class="value">' + fmtRange(t.total_cost_low_usd, t.total_cost_high_usd) + ' vs implied ' + fmtMoney(row.implied_value_usd) + '</span></div>' +
-      '<div class="stat-box"><span class="label">Cost: gas + capital charge</span><span class="value">' + fmtRange(t.total_cost_low_usd, t.total_cost_high_usd) + '</span></div>' +
-      '<div class="stat-box"><span class="label">Capital at risk</span><span class="value">$' + t.capital_usd + ' (not a cost)</span></div>' +
-      '</div>' +
-      '<p class="precision-line">Full precision calculation: fitted TVL base x growth x age = ' + fmtMoney(check) + '; ' +
-      (check === row.implied_value_usd ? 'MATCH' : 'MISMATCH') + ' with recorded ' + fmtMoney(row.implied_value_usd) +
-      '. Factors below are rounded to 3 decimals. Error: LOO ' + f.loo_log_error.toFixed(3) + ' log; older-to-newer ' +
-      f.chronological_log_error.toFixed(3) + ' log. High cost is ' + costShare(row) + ' of capital. ' + esc(row.farm_steps_detail[1].cost) + '</p>' +
-      '<h4>Why this rank</h4>' +
-      '<div class="factor-row"><span>Fitted TVL base: ' + fmtMoney(f.base_value_usd) + '</span><div class="bar-track"><div class="bar-fill" style="width:' +
-      Math.max(0, Math.min(100, f.base_value_usd / row.implied_value_usd * 100)) + '%"></div></div></div>' +
-      '<div class="factor-row"><span>Growth factor: ' + f.growth_factor.toFixed(3) + 'x (bounded assumption)</span><div class="bar-track"><div class="bar-fill" style="width:' + bar(f.growth_factor) + '%"></div></div></div>' +
-      '<div class="factor-row"><span>Age factor: ' + f.age_factor.toFixed(3) + 'x (bounded assumption)</span><div class="bar-track"><div class="bar-fill" style="width:' + bar(f.age_factor) + '%"></div></div></div>' +
-      '<p class="factor-strip"><strong>Category factor: ' + f.category_factor.toFixed(3) + 'x (unused)</strong> Token odds: ' +
-      fmtOdds(row.token_odds) + ' recorded-token association; ' + row.token_odds_multiplier.toFixed(3) + 'x value multiplier</p>' +
-      '<p class="detail-note">Token odds describe recorded-token association. They do not predict whether or when this protocol issues a token. Value factors use bounded assumption.</p>' +
-      '<h4>Nearest TVL peers with a recorded token</h4><ol class="peers">' + peers + '</ol>' +
-      '<h4>Farm plan</h4><table class="plan-table"><thead><tr><th>Action</th><th>Estimated cost</th><th>Time</th></tr></thead><tbody>' +
-      steps +
-      '<tr class="totals"><td>Cost totals (capital principal excluded)</td><td>Gas ' + fmtRange(t.gas_low_usd, t.gas_high_usd) +
-      '; 4% yearly capital charge ' + fmtCost(t.capital_cost_usd) + '; total ' + fmtRange(t.total_cost_low_usd, t.total_cost_high_usd) +
-      '</td><td>' + t.hours.toFixed(2) + ' hours; ' + t.days + ' days</td></tr>' +
-      '</tbody></table>';
-  }
-
-  const modal = $('detail-modal');
   function openDetail(slug) {
     const row = rows.find((r) => r.slug === slug);
     if (!row) return;
     $('detail-content').innerHTML = detailHtml(row);
-    modal.classList.remove('hidden');
+    $('detail-modal').classList.remove('hidden');
   }
-  function closeDetail() {
-    modal.classList.add('hidden');
-  }
-  document.addEventListener('click', (event) => {
-    const tr = event.target.closest('#table-body tr, .farm-card');
-    if (tr && tr.dataset.slug) openDetail(tr.dataset.slug);
-    if (event.target === modal) closeDetail();
-  });
-  $('modal-close').addEventListener('click', closeDetail);
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') closeDetail();
+  $('modal-close').addEventListener('click', () => $('detail-modal').classList.add('hidden'));
+  $('detail-modal').addEventListener('click', (e) => {
+    if (e.target === $('detail-modal')) $('detail-modal').classList.add('hidden');
   });
 
-  $('search-input').addEventListener('input', (e) => { state.search = e.target.value; renderTable(); });
-  $('category-filter').addEventListener('change', (e) => { state.category = e.target.value; renderTable(); });
-  $('status-filter').addEventListener('change', (e) => { state.status = e.target.value; renderTable(); });
-  $('chain-filter').addEventListener('change', (e) => { state.chain = e.target.value; renderTable(); });
-  document.querySelectorAll('#board-table thead th').forEach((th) => {
+  $('search-input').addEventListener('input', (e) => { state.search = e.target.value; renderBoard(); });
+  $('category-filter').addEventListener('change', (e) => { state.category = e.target.value; renderBoard(); });
+  $('status-filter').addEventListener('change', (e) => { state.status = e.target.value; renderBoard(); });
+  $('chain-filter').addEventListener('change', (e) => { state.chain = e.target.value; renderBoard(); });
+  for (const th of document.querySelectorAll('#board-table th')) {
     th.addEventListener('click', () => {
-      const key = th.dataset.key;
+      const key = th.getAttribute('data-key');
       if (state.sortKey === key) state.sortDir = -state.sortDir;
-      else { state.sortKey = key; state.sortDir = 1; }
-      renderTable();
+      else { state.sortKey = key; state.sortDir = key === 'rank' || key === 'name' || key === 'category' ? 1 : -1; }
+      renderBoard();
     });
-  });
+  }
+  renderBoard();
 
-  // ---------------------------------------------------------------- lower sections
+  // Separate live table: token already recorded, top 30 by TVL.
   $('live-note').textContent =
-    R.already_live.length + ' protocols in the snapshot already record a token. They are set aside from the estimate board and listed here with the figures the snapshot records.';
-  $('live-body').innerHTML = R.already_live.map((p) =>
+    R.already_live.length + ' protocols already record a token; they calibrate the value model and are never ranked. ' +
+    'Top 30 by TVL shown; ' + vm.peer_count + ' of them report a positive market cap and form the peer set.';
+  $('live-body').innerHTML = R.already_live.slice(0, 30).map((p) =>
     '<tr><td><span class="proto-name">' + esc(p.name) + '</span><span class="proto-sub">' + esc(p.slug) + '</span></td>' +
-    '<td>' + esc(p.symbol) + '</td><td>' + esc(p.category) + '</td><td>' + fmtMoney(p.tvl_usd) + '</td>' +
-    '<td>' + (p.mcap_usd === null ? 'N/A' : fmtMoney(p.mcap_usd)) + '</td></tr>').join('');
+    '<td>' + esc(p.symbol || '') + '</td><td>' + esc(p.category) + '</td>' +
+    '<td class="num">' + fmtMoney(p.tvl_usd) + '</td>' +
+    '<td class="num">' + (p.mcap_usd > 0 ? fmtMoney(p.mcap_usd) : 'not reported') + '</td>' +
+    '<td class="num">' + (p.mcap_tvl_ratio === null ? 'n/a' : p.mcap_tvl_ratio.toFixed(2) + 'x') + '</td></tr>',
+  ).join('');
 
-  const statusCounts = {};
-  for (const s of R.protocol_statuses) statusCounts[s.status] = (statusCounts[s.status] || 0) + 1;
+  // Coverage: every protocol accounted for exactly once.
+  const excludedTotal = Object.values(R.exclusion_counts).reduce((a, b) => a + b, 0);
   $('coverage-note').textContent =
-    'All ' + R.protocol_statuses.length + ' snapshot protocols are accounted for: ' + R.board_size + ' on the board, ' +
-    R.already_live.length + ' with a recorded token, and ' + (statusCounts.excluded || 0) + ' excluded by the rules below.';
+    R.universe.total_protocols + ' snapshot protocols = ' + R.board_size + ' board rows + ' + excludedTotal +
+    ' excluded (' + R.already_live.length + ' token recorded, in the table above). Watchlist covered ' +
+    R.watchlist_covered + '/' + R.watchlist_size + '.';
   $('coverage-list').innerHTML = Object.entries(R.exclusion_counts)
-    .map(([reason, n]) => '<li>' + esc(reason) + ': ' + n + '</li>').join('');
+    .sort((a, b) => b[1] - a[1])
+    .map(([reason, count]) => '<li>' + esc(reason) + ': ' + count + '</li>').join('') +
+    '<li>board rows (pre-token, eligible): ' + R.board_size + '</li>';
 
-  const odds = R.token_odds_model;
-  const candidateRows = cal.candidates.map((c) =>
-    '<tr><td>' + esc(c.name) + '</td><td>' + c.loo_log_error.toFixed(3) + '</td><td>' + c.chronological_log_error.toFixed(3) + '</td></tr>').join('');
+  // Method detail.
+  const coef = om.coefficients;
   $('method-body').innerHTML =
-    '<p>The value model is a log-log regression of market cap on TVL, fit on the ' + cal.sample_size +
-    ' recorded-token protocols that report both figures. Candidates are compared by leave-one-out refits and by an older-to-newer chronological split (' +
-    cal.validation.chronological_test_count + ' newest protocols held out). The TVL-only fit wins both held-out tests, so growth and age enter the board value only as bounded adjustments around the sample medians, disclosed as assumptions the held-out tests do not support.</p>' +
-    '<table class="board compact"><thead><tr><th>Candidate</th><th>LOO log error</th><th>Chronological log error</th></tr></thead><tbody>' +
-    candidateRows +
-    '<tr><td>TVL baseline (median ratio)</td><td>' + cal.validation.baseline.loo_log_error.toFixed(3) + '</td><td>' +
-    cal.validation.baseline.chronological_log_error.toFixed(3) + '</td></tr></tbody></table>' +
-    '<p>Fitted: log(value) = ' + cal.fitted.coefficients.intercept + ' + ' + cal.fitted.coefficients.log_tvl +
-    ' x ln(TVL). Verdicts: ' + esc(cal.verdict_thresholds.note) + '</p>' +
-    '<p>A separate recorded-token association model is trained on the ' + odds.trained_count + ' protocols at or above the $' +
-    (R.floor_usd / 1e6) + 'M TVL floor (' + odds.token_recorded_count + ' with a token, ' + odds.no_token_recorded_count +
-    ' without). Held-out log loss ' + odds.loo.model_log_loss.toFixed(3) + ' vs baseline ' + odds.loo.baseline_log_loss.toFixed(3) +
-    '; chronological log loss ' + odds.chronological.model_log_loss.toFixed(3) + ' vs baseline ' + odds.chronological.baseline_log_loss.toFixed(3) +
-    '. It does not beat its baselines on both tests, so its value multiplier is ' + esc(odds.multiplier) + '</p>';
+    '<div class="method-cols"><div><h3>Factor 1 — value if launched</h3>' +
+    '<p>' + esc(vm.formula) + ' with intercept ' + vm.intercept + ' and log-TVL coefficient ' + vm.log_tvl_coef +
+    ', fitted on ' + vm.peer_count + ' peers (' + esc(vm.peer_definition) + '). Group offsets are residual means ' +
+    'shrunk by n/(n+' + vm.shrink_k + '), so small groups borrow the global fit. Walk-forward (oldest 70% of dated ' +
+    'peers train, newest 30% test): median predicted/actual ' + vm.walk_forward.with_group_offset.median_ratio +
+    'x with the offset vs ' + vm.walk_forward.without_group_offset.median_ratio + 'x without; log-RMSE ' +
+    vm.walk_forward.with_group_offset.log_rmse + ' vs ' + vm.walk_forward.without_group_offset.log_rmse +
+    '. Market caps are dispersed (peer mcap/TVL median ' + vm.peer_mcap_tvl_ratio.overall.median +
+    ', p25 ' + vm.peer_mcap_tvl_ratio.overall.p25 + ', p75 ' + vm.peer_mcap_tvl_ratio.overall.p75 +
+    '), so value is an order-of-magnitude estimate, not a price target.</p></div>' +
+    '<div><h3>Factor 2 — P(token recorded)</h3>' +
+    '<p>Ridge logistic regression (lambda ' + om.lambda + ') on ' + om.universe_count + ' protocols at/above the floor: ' +
+    'intercept ' + coef.intercept + ', log TVL ' + coef.log_tvl_over_floor + ', clipped 7d change ' +
+    coef.change_7d_clipped + ', age in years ' + coef.age_years + ', missing-listed ' + coef.listed_missing +
+    ', missing-change ' + coef.change_missing + ', plus one effect per category. Walk-forward Brier ' +
+    om.walk_forward.brier + ' vs base-rate ' + om.walk_forward.base_rate_brier + ', AUC ' + om.walk_forward.auc +
+    '; deterministic 5-fold Brier ' + om.five_fold.brier + ' vs ' + om.five_fold.base_rate_brier + ', AUC ' +
+    om.five_fold.auc + '. ' + esc(om.note) + ' Implied value multiplies the two factors for every row; ' +
+    'sorting by implied value is sorting by value × odds.</p></div></div>';
 
-  renderTable();
+  const detailSlug = params.get('detail');
+  if (detailSlug) openDetail(detailSlug);
 })();

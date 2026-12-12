@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Radar</title>
+<title>Token Radar — two-factor implied value</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <header class="masthead">
-  <div class="masthead-text">
-    <p class="eyebrow">Independent protocol research</p>
+  <div>
+    <p class="eyebrow">Pre-token protocol research · sealed snapshot</p>
     <h1>Token Radar</h1>
     <p class="source-line" id="source-line"></p>
   </div>
   <dl class="stats">
-    <div><dt>Rows</dt><dd id="stat-rows">–</dd></div>
+    <div><dt>Board rows</dt><dd id="stat-rows">–</dd></div>
     <div><dt>Watchlist</dt><dd id="stat-watchlist">–</dd></div>
     <div><dt>Farm</dt><dd id="stat-farm">–</dd></div>
     <div><dt>Thin</dt><dd id="stat-thin">–</dd></div>
@@ -22,19 +22,31 @@
   </dl>
 </header>
 
+<section class="method-panel" aria-label="Two-factor method">
+  <div class="formula-block">
+    <p class="panel-label">Two-factor model</p>
+    <p class="formula">implied value = value if launched <span class="times">×</span> P(token recorded)</p>
+    <p class="formula-note" id="formula-note"></p>
+    <p class="verdict-rule" id="verdict-rule"></p>
+  </div>
+  <div class="validation-grid" id="validation-grid"></div>
+  <div class="universe-block">
+    <p class="panel-label">Universe accounting</p>
+    <p class="accounting" id="accounting"></p>
+    <table class="mini" id="peer-ratio-table">
+      <thead><tr><th>Peer group</th><th>n</th><th>mcap/TVL p25</th><th>median</th><th>p75</th><th>value factor</th></tr></thead>
+      <tbody id="peer-ratio-body"></tbody>
+    </table>
+  </div>
+</section>
+
 <section class="controls" aria-label="Board controls">
   <input type="search" id="search-input" placeholder="Search protocol, slug, or chain" aria-label="Search protocol, slug, or chain">
   <select id="category-filter" aria-label="Filter by category"></select>
   <select id="status-filter" aria-label="Filter by verdict"></select>
   <select id="chain-filter" aria-label="Filter by chain"></select>
+  <span class="showing" id="showing"></span>
 </section>
-
-<section aria-label="Farm now">
-  <h2>Farm now</h2>
-  <div class="farm-cards" id="farm-now"></div>
-</section>
-
-<p class="method-line" id="method-line"></p>
 
 <section aria-label="Ranked board">
   <table class="board" id="board-table">
@@ -43,11 +55,12 @@
         <th data-key="rank">Rank <span class="glyph"></span></th>
         <th data-key="name">Protocol <span class="glyph"></span></th>
         <th data-key="category">Category <span class="glyph"></span></th>
-        <th data-key="tvl">TVL <span class="glyph"></span></th>
-        <th data-key="change">7d change <span class="glyph"></span></th>
-        <th data-key="years">Years listed <span class="glyph"></span></th>
-        <th data-key="odds">Token odds <span class="glyph"></span></th>
-        <th data-key="implied">Implied value <span class="glyph"></span></th>
+        <th data-key="tvl" class="num">TVL <span class="glyph"></span></th>
+        <th data-key="change" class="num">7d <span class="glyph"></span></th>
+        <th data-key="years" class="num">Years <span class="glyph"></span></th>
+        <th data-key="value" class="num">Value if launched <span class="glyph"></span></th>
+        <th data-key="odds" class="num">Odds <span class="glyph"></span></th>
+        <th data-key="implied" class="num">Implied value <span class="glyph"></span></th>
         <th data-key="verdict">Verdict <span class="glyph"></span></th>
       </tr>
     </thead>
@@ -56,12 +69,12 @@
   <p class="empty-note hidden" id="empty-note">No protocols match the current filters.</p>
 </section>
 
-<section id="token-recorded" aria-label="Token recorded">
-  <h2>Token recorded</h2>
+<section id="token-recorded" aria-label="Token already recorded">
+  <h2>Token already recorded <span class="h2-note">— separate table, never ranked</span></h2>
   <p class="section-note" id="live-note"></p>
   <table class="board compact">
     <thead>
-      <tr><th>Protocol</th><th>Symbol</th><th>Category</th><th>TVL</th><th>Market cap</th></tr>
+      <tr><th>Protocol</th><th>Symbol</th><th>Category</th><th class="num">TVL</th><th class="num">Market cap</th><th class="num">mcap/TVL</th></tr>
     </thead>
     <tbody id="live-body"></tbody>
   </table>
@@ -73,8 +86,8 @@
   <ul class="coverage-list" id="coverage-list"></ul>
 </section>
 
-<section aria-label="Method">
-  <h2>Method</h2>
+<section aria-label="Method detail">
+  <h2>Method detail</h2>
   <div id="method-body"></div>
 </section>
 
